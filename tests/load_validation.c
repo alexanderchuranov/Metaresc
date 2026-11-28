@@ -579,9 +579,30 @@ START_TEST (load_duplicate_reference_index) {
 #endif /* HAVE_LIBYAML */
 } END_TEST
 
+TYPEDEF_ENUM (lv_color_t, (LV_RED, = 1), (LV_GREEN, = 2));
+TYPEDEF_ENUM (lv_mask_t, ATTRIBUTES ( , "bitmask"), (LV_M1, = 1), (LV_M2, = 2));
+TYPEDEF_STRUCT (lv_enum_t, (lv_color_t, color), (lv_mask_t, mask), (int32_t, number));
+
+/* an unknown enum name is an error, as an unknown field name: it used to load as zero */
+START_TEST (load_unknown_enum_name) {
+  ASSERT_TEXT_LOAD_STATUS (CINIT, lv_enum_t, MR_SUCCESS, "{ .color = LV_GREEN, .mask = LV_M1 | LV_M2, .number = LV_RED }");
+  ASSERT_TEXT_LOAD_STATUS (CINIT, lv_enum_t, MR_FAILURE, "{ .color = LV_PURPLE }");
+  ASSERT_TEXT_LOAD_STATUS (CINIT, lv_enum_t, MR_FAILURE, "{ .mask = LV_M1 | LV_M9 }");
+  ASSERT_TEXT_LOAD_STATUS (CINIT, lv_enum_t, MR_FAILURE, "{ .number = LV_PURPLE }");
+  ASSERT_TEXT_LOAD_STATUS (JSON, lv_enum_t, MR_SUCCESS, "{ \"color\" : \"LV_GREEN\" }");
+  ASSERT_TEXT_LOAD_STATUS (JSON, lv_enum_t, MR_FAILURE, "{ \"color\" : \"LV_PURPLE\" }");
+  ASSERT_TEXT_LOAD_STATUS (XML1, lv_enum_t, MR_SUCCESS, "<?xml version=\"1.0\"?><lv_enum_t><color>LV_GREEN</color></lv_enum_t>");
+  ASSERT_TEXT_LOAD_STATUS (XML1, lv_enum_t, MR_FAILURE, "<?xml version=\"1.0\"?><lv_enum_t><color>LV_PURPLE</color></lv_enum_t>");
+#ifdef HAVE_LIBYAML
+  ASSERT_TEXT_LOAD_STATUS (YAML, lv_enum_t, MR_SUCCESS, "---\ncolor: LV_GREEN\n...\n");
+  ASSERT_TEXT_LOAD_STATUS (YAML, lv_enum_t, MR_FAILURE, "---\ncolor: LV_PURPLE\n...\n");
+#endif /* HAVE_LIBYAML */
+} END_TEST
+
 MAIN_TEST_SUITE ((cinit_load_reference_index_is_not_node_index, "size of a reference is checked against the node it resolves to"),
                  (load_duplicate_reference_index, "two nodes with the same reference index are rejected"),
                  (ref_idx_set_save, "the set of reference indexes is serializable"),
+                 (load_unknown_enum_name, "an unknown enum name is rejected"),
                  (load_big_reference_index, "a large reference index does not allocate memory in proportion to it"),
                  (load_int_literal_out_of_range, "integers out of the range of the literal or of the field are rejected"),
                  (load_reference_index_out_of_range, "reference indexes out of 32 bits and double references are rejected"),

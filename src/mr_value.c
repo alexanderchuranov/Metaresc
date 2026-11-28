@@ -237,6 +237,13 @@ mr_get_enum (char * str, mr_intmax_t * data)
   memcpy (name_, name, size);
   name_[size] = 0;
 
+  /* an unknown name is an error as an unknown field, not a zero */
+  if ((0 != strcmp (name_, "true")) && (0 != strcmp (name_, "false")) && (NULL == mr_get_enum_by_name (name_)))
+    {
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNKNOWN_ENUM, name_);
+      return (NULL);
+    }
+
   *data = mr_get_enum_value_by_name (name_);
   return (str);
 }
