@@ -806,25 +806,26 @@ xdr_load_union (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
   if (NULL == tdp)
     return (MR_FAILURE);
 
-  if (MR_SUCCESS != xdr_load_string (xdrs, 0, &ptrs_))
-    MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNION_DISCRIMINATOR_ERROR, discriminator);
-  else if (NULL == discriminator)
-    MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNION_DISCRIMINATOR_ERROR, discriminator);
+  /*
+    The string is loaded into a temporary node, so the rollback of a failed
+    load does not free it: it is freed here also when its data is truncated.
+    A NULL string or a reference is not a name of a branch.
+  */
+  if ((MR_SUCCESS != xdr_load_string (xdrs, 0, &ptrs_)) || (NULL == discriminator))
+    MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNION_DISCRIMINATOR_ERROR, discriminator ? discriminator : "");
+  else if (0 == tdp->param.struct_param.fields_count) /* check for an empty union */
+    status = MR_SUCCESS;
   else
     {
-      if (0 == tdp->param.struct_param.fields_count) /* check for an empty union */
-        status = MR_SUCCESS;
+      mr_fd_t * fdp = mr_get_fd_by_name (tdp, discriminator);
+      if (NULL == fdp)
+        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNION_DISCRIMINATOR_ERROR, discriminator);
       else
-        {
-          mr_fd_t * fdp = mr_get_fd_by_name (tdp, discriminator);
-          if (NULL == fdp)
-            MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNION_DISCRIMINATOR_ERROR, discriminator);
-          else
-            status = xdr_load_inner (data + fdp->offset, fdp, xdrs, ptrs, idx);
-        }
-      MR_FREE (discriminator);
+        status = xdr_load_inner (data + fdp->offset, fdp, xdrs, ptrs, idx);
     }
 
+  if (discriminator)
+    MR_FREE (discriminator);
   return (status);
 }
 

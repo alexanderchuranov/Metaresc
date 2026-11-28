@@ -231,8 +231,93 @@ START_TEST (odd_length_string_roundtrips)
   ASSERT_SAVE_LOAD (XDR, odd_string_t, &orig);
 } END_TEST
 
+/*
+  The discriminator of a union is saved as a string: flags, then a length and
+  the characters unless the flags say NULL.
+*/
+TYPEDEF_UNION (hostile_iu_t, (int32_t, i), (float, f));
+TYPEDEF_STRUCT (hostile_union_t, (hostile_iu_t, u));
+
+static long live_allocations = 0;
+static void * (*saved_calloc) (const char *, const char *, int, size_t, size_t);
+static void * (*saved_realloc) (const char *, const char *, int, void *, size_t);
+static void (*saved_free) (const char *, const char *, int, void *);
+
+static void *
+counting_calloc (const char * filename, const char * function, int line, size_t count, size_t size)
+{
+  void * ptr = saved_calloc (filename, function, line, count, size);
+  if (ptr)
+    ++live_allocations;
+  return (ptr);
+}
+
+static void *
+counting_realloc (const char * filename, const char * function, int line, void * old, size_t size)
+{
+  void * ptr = saved_realloc (filename, function, line, old, size);
+  if (ptr && !old)
+    ++live_allocations;
+  return (ptr);
+}
+
+static void
+counting_free (const char * filename, const char * function, int line, void * ptr)
+{
+  if (ptr)
+    --live_allocations;
+  saved_free (filename, function, line, ptr);
+}
+
+/* loads a union with a crafted discriminator and returns the number of allocations left behind */
+static long
+load_union_discriminator (mr_status_t expected, uint32_t flags, uint32_t length, char * name, bool with_value)
+{
+  XDR xdrs;
+  mr_rarray_t ra = { .type = "uint8_t" };
+  mr_xdrra_create (&xdrs, &ra, XDR_ENCODE);
+  ck_assert_msg (xdr_uint32_t (&xdrs, &flags), "failed to encode flags");
+  if (!(flags & MR_IS_NULL))
+    ck_assert_msg (xdr_uint32_t (&xdrs, &length), "failed to encode length");
+  if (name)
+    ck_assert_msg (xdr_opaque (&xdrs, name, strlen (name)), "failed to encode name");
+  int32_t value = 5;
+  if (with_value)
+    ck_assert_msg (xdr_int32_t (&xdrs, &value), "failed to encode value");
+
+  hostile_union_t x;
+  memset (&x, 0, sizeof (x));
+  live_allocations = 0;
+  saved_calloc = mr_conf.mr_mem.calloc;
+  saved_realloc = mr_conf.mr_mem.realloc;
+  saved_free = mr_conf.mr_mem.free;
+  mr_conf.mr_mem.calloc = counting_calloc;
+  mr_conf.mr_mem.realloc = counting_realloc;
+  mr_conf.mr_mem.free = counting_free;
+  mr_status_t status = MR_LOAD_XDR_RA (hostile_union_t, &ra, &x);
+  mr_conf.mr_mem.calloc = saved_calloc;
+  mr_conf.mr_mem.realloc = saved_realloc;
+  mr_conf.mr_mem.free = saved_free;
+
+  ck_assert_msg (expected == status, "load of discriminator '%s' returned %d", name ? name : "NULL", status);
+  if (MR_SUCCESS == status)
+    ck_assert_msg (5 == x.u.i, "wrong value of the union");
+  MR_FREE (ra.data.ptr);
+  return (live_allocations);
+}
+
+START_TEST (union_discriminator_freed) {
+  /* the first load initializes the library and allocates its descriptors */
+  load_union_discriminator (MR_SUCCESS, 0, 1, "i", true);
+  ck_assert_msg (0 == load_union_discriminator (MR_SUCCESS, 0, 1, "i", true), "valid discriminator leaked");
+  ck_assert_msg (0 == load_union_discriminator (MR_FAILURE, 0, 8, NULL, false), "truncated discriminator leaked");
+  ck_assert_msg (0 == load_union_discriminator (MR_FAILURE, MR_IS_NULL, 0, NULL, false), "NULL discriminator leaked");
+  ck_assert_msg (0 == load_union_discriminator (MR_FAILURE, 0, 1, "x", true), "unknown discriminator leaked");
+} END_TEST
+
 MAIN_TEST_SUITE ((valid_char_array_roundtrips, "valid char array round-trips"),
                  (odd_length_string_roundtrips, "strings of odd length round-trip through the stream in memory"),
+                 (union_discriminator_freed, "a discriminator of a union is freed on every failure"),
                  (char_array_pointer_elements, "elements of pointers on char arrays have a fixed size"),
                  (valid_int_array_roundtrips, "valid int array round-trips"),
                  (oversized_char_array_rejected, "oversized char array length rejected"),
