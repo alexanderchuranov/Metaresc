@@ -5,8 +5,16 @@
 
 TYPEDEF_STRUCT (mr_yaml_context_t,
                 VOID (yaml_emitter_t, emitter),
-                (mr_rarray_t, buffer)
+                (mr_rarray_t, buffer),
+                (int, level, , "depth of the node that is saved")
                 );
+
+/*
+  libyaml indents every level of block collections. Deeper than this the
+  collections use the flow style, as the other formats stop to indent
+  (MR_LIMIT_LEVEL): otherwise a list of 20000 nodes takes 800 MB.
+*/
+#define YAML_FLOW_LEVEL (MR_MAX_INDENT_LEVEL)
 
 TYPEDEF_FUNC (mr_status_t, mr_yaml_save_handler_t, (mr_yaml_context_t * /* context */, mr_ptrdes_t * /* ptrs */, mr_idx_t /* idx */));
 
@@ -317,9 +325,11 @@ yaml_pre_save_struct (mr_yaml_context_t * mr_yaml_context, mr_ptrdes_t * ptrs, m
   yaml_event_t event;
   char anchor[ANCHOR_SIZE];
   
+  yaml_mapping_style_t mapping_style = (mr_yaml_context->level > YAML_FLOW_LEVEL) ? YAML_FLOW_MAPPING_STYLE : YAML_ANY_MAPPING_STYLE;
+
   if (!yaml_mapping_start_event_initialize (&event, yaml_get_anchor (anchor, &ptrs[idx]),
                                             (yaml_char_t *)YAML_MAP_TAG,
-                                            1, YAML_ANY_MAPPING_STYLE))
+                                            1, mapping_style))
     return (MR_FAILURE);
   
   return (yaml_emit_field (&mr_yaml_context->emitter, &event, ptrs, idx));
@@ -364,6 +374,8 @@ yaml_pre_save_array (mr_yaml_context_t * mr_yaml_context, mr_ptrdes_t * ptrs, mr
   
 #define NON_SCALAR_TYPE (0 MR_FOREACH (MR_ONE_SHIFT, MR_TYPE_STRUCT, MR_TYPE_UNION, MR_TYPE_ANON_UNION, MR_TYPE_NAMED_ANON_UNION, MR_TYPE_POINTER, MR_TYPE_ARRAY))
   if ((first_child != MR_NULL_IDX) && !((NON_SCALAR_TYPE >> ptrs[first_child].mr_type) & 1))
+    sequence_style = YAML_FLOW_SEQUENCE_STYLE;
+  if (mr_yaml_context->level > YAML_FLOW_LEVEL)
     sequence_style = YAML_FLOW_SEQUENCE_STYLE;
 
   if (!yaml_sequence_start_event_initialize (&event, yaml_get_anchor (anchor, &ptrs[idx]),
@@ -615,6 +627,7 @@ yaml_print_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t ord
       return (MR_FAILURE);
     }
 
+  mr_yaml_context->level = level;
   return (save_handler (mr_yaml_context, ptrs, idx));
 }
 
@@ -650,6 +663,8 @@ mr_yaml_save (mr_ptrdes_t * ptrs)
     goto cleanup;
 
   yaml_emitter_set_output (&mr_yaml_context.emitter, yaml_ra_string_writer, &mr_ra_str);
+  /* lines of deep flow collections would be wrapped with an indent of their depth */
+  yaml_emitter_set_width (&mr_yaml_context.emitter, -1);
 
   status = yaml_stream_start_event_initialize (&event, YAML_ANY_ENCODING) ? MR_SUCCESS : MR_FAILURE;
   if (MR_SUCCESS != status)

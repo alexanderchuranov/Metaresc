@@ -52,7 +52,7 @@ endif
 endif
 
 if HAVE_LIBYAML
-  check_PROGRAMS += smoke_yaml
+  check_PROGRAMS += smoke_yaml yaml_long_list
 if HAVE_EXECINFO
   check_PROGRAMS += mf_yaml_save mf_yaml_load
 endif
