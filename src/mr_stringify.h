@@ -43,5 +43,6 @@ extern int mr_ra_append_string (mr_rarray_t * mr_ra_str, char * str);
 
 #define MR_ESC_CHAR_MAP_SIZE (1 << __CHAR_BIT__)
 extern char mr_esc_char_map[MR_ESC_CHAR_MAP_SIZE];
+extern const char mr_unesc_char_map[MR_ESC_CHAR_MAP_SIZE];
 
 #endif /* _MR_STRINGIFY_H_ */

@@ -2487,10 +2487,14 @@ mr_sort_td (mr_td_t * tdp)
 inline void
 mr_conf_init ()
 {
-  static volatile bool initialized = false;
+  /*
+    The flag is published with release and read with acquire: a thread that
+    sees it set also sees the tables that the first thread built.
+  */
+  static bool initialized = false;
   static volatile _Atomic bool init_in_progress = false;
 
-  if (initialized)
+  if (__atomic_load_n (&initialized, __ATOMIC_ACQUIRE))
     return;
 
   if (!__atomic_test_and_set (&init_in_progress, __ATOMIC_RELAXED))
@@ -2551,9 +2555,9 @@ mr_conf_init ()
         }
       mr_udo_init ();
 
-      initialized = true;
+      __atomic_store_n (&initialized, true, __ATOMIC_RELEASE);
     }
-  while (!initialized);
+  while (!__atomic_load_n (&initialized, __ATOMIC_ACQUIRE));
 }
 
 /**

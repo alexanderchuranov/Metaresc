@@ -29,17 +29,6 @@
     json_unquote_str (mr_substr_t * substr, char * dst)
   {
     typeof (substr->length) i, length = 0;
-    static bool initialized = false;
-    static char map[MR_ESC_CHAR_MAP_SIZE];
-
-    if (!initialized)
-      {
-	memset (map, 0, sizeof (map));
-	for (i = 0; i < MR_ESC_CHAR_MAP_SIZE; ++i)
-	  if (mr_esc_char_map[i])
-	    map[(unsigned char)mr_esc_char_map[i]] = i;
-	initialized = true;
-      }
 
     if (NULL == substr->str)
       return;
@@ -48,7 +37,7 @@
       {
 	if ('\\' == substr->str[i])
 	  {
-	    int c = map[(unsigned char)substr->str[++i]];
+	    int c = mr_unesc_char_map[(unsigned char)substr->str[++i]];
 	    int size;
 	    if (c > 0)
 	      dst[length++] = c;

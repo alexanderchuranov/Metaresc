@@ -497,6 +497,23 @@ char mr_esc_char_map[MR_ESC_CHAR_MAP_SIZE] =
     [(unsigned char)'\\'] = (unsigned char)'\\',
   };
 
+/*
+  The inverse of mr_esc_char_map: the character of an escape sequence for the
+  letter after the backslash. It is constant, so loaders in several threads
+  do not build it at the same time.
+*/
+const char mr_unesc_char_map[MR_ESC_CHAR_MAP_SIZE] =
+  {
+    [(unsigned char)'a'] = '\a',
+    [(unsigned char)'b'] = '\b',
+    [(unsigned char)'t'] = '\t',
+    [(unsigned char)'n'] = '\n',
+    [(unsigned char)'v'] = '\v',
+    [(unsigned char)'f'] = '\f',
+    [(unsigned char)'r'] = '\r',
+    [(unsigned char)'\\'] = '\\',
+  };
+
 /**
  * Checks for a valid UTF-8 sequence of a character beyond ASCII: no overlong
  * encodings, no surrogates, nothing above U+10FFFF.

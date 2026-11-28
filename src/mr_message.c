@@ -60,30 +60,24 @@ mr_vasprintf (char ** strp, const char * fmt, va_list args)
 char *
 mr_message_format (mr_message_id_t message_id, va_list args)
 {
-  static const char * messages[MR_MESSAGE_LAST + 1] = { [0 ... MR_MESSAGE_LAST] = NULL };
-  static bool messages_inited = false;
   const char * format = "Unknown MR_MESSAGE_ID.";
   char * message = NULL;
 
-  if (!messages_inited)
+  /*
+    The text is the metadata of the value of mr_message_id_t. It is looked up
+    for every message, not cached in a table on the first call: messages may
+    be formatted in several threads, and a message handler may pass any value.
+  */
+  mr_td_t * tdp = mr_get_td_by_name_internal ("mr_message_id_t");
+  if (tdp)
     {
-      mr_td_t * tdp = mr_get_td_by_name_internal ("mr_message_id_t");
-      if (tdp)
-        {
-          int i;
-          for (i = 0; tdp->param.enum_param.enums[i] != NULL; ++i)
-            messages[tdp->param.enum_param.enums[i]->value._unsigned] = tdp->param.enum_param.enums[i]->meta;
-          messages_inited = true;
-        }
+      mr_enum_value_t value = { ._unsigned = message_id, };
+      mr_ed_t * edp = mr_get_enum_by_value (tdp, value);
+      if (edp && edp->meta)
+        format = edp->meta;
     }
 
-  /* the identifier comes from the caller: a message handler may get any value */
-  if (((unsigned)message_id < sizeof (messages) / sizeof (messages[0])) && messages[message_id])
-    format = messages[message_id];
-
-  if (format)
-    (void)mr_vasprintf (&message, format, args);
-
+  (void)mr_vasprintf (&message, format, args);
   return (message);
 }
 

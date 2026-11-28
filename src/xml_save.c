@@ -51,23 +51,17 @@ void
 xml_unquote_string (mr_substr_t * substr, char * dst)
 {
   typeof (substr->length) i, length = 0;
-  static bool inited = false;
-  static mr_xml_esc_t esc_seq_hash[MR_ESC_CHAR_MAP_SIZE];
-  
-  if (!inited)
-    {
-      memset (esc_seq_hash, 0, sizeof (esc_seq_hash));
-      for (i = 0; i < sizeof (esc_seq_hash) / sizeof (esc_seq_hash[0]); ++i)
-        if (esc_char_map[i])
-          {
-            int length = strlen (esc_char_map[i]);
-            unsigned char mapped = esc_char_map[i][1];
-            esc_seq_hash[mapped].esc_seq = esc_char_map[i];
-            esc_seq_hash[mapped].symbol = i;
-            esc_seq_hash[mapped].length = length;
-          }
-      inited = true;
-    }
+  /*
+    The entities of esc_char_map by the letter after '&'. The table is constant,
+    so loaders in several threads do not build it at the same time.
+  */
+#define XML_ESC(LETTER, SEQ, SYMBOL) [(unsigned char)LETTER] = { .esc_seq = SEQ, .length = sizeof (SEQ) - 1, .symbol = SYMBOL, }
+  static const mr_xml_esc_t esc_seq_hash[MR_ESC_CHAR_MAP_SIZE] = {
+    XML_ESC ('a', "&amp;", '&'),
+    XML_ESC ('l', "&lt;", '<'),
+    XML_ESC ('g', "&gt;", '>'),
+    XML_ESC ('q', "&quot;", '"'),
+  };
 
   for (i = 0; i < substr->length; ++i)
     if (substr->str[i] != '&')

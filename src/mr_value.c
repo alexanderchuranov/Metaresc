@@ -190,24 +190,6 @@ mr_ptrdes_to_mr_value (mr_value_t * mr_value, mr_ptrdes_t * ptrdes, char * str)
 }
 
 /**
- * Visitor for the enum values of a type that finds the length of the
- * longest name.
- * @param key enum value descriptor
- * @param context pointer on the maximum length, updated in place
- * @return MR_SUCCESS
- */
-static mr_status_t
-enum_names_visitor (mr_ptr_t key, void * context)
-{
-  mr_ed_t * edp = key.ptr;
-  int enum_name_length = strlen (edp->name.str);
-  int * enum_max_length = context;
-  if (enum_name_length > *enum_max_length)
-    *enum_max_length = enum_name_length;
-  return (MR_SUCCESS);
-}
-
-/**
  * Read enum value from string
  * @param str string with enum
  * @param data pointer on place to save value
@@ -216,35 +198,32 @@ enum_names_visitor (mr_ptr_t key, void * context)
 static char *
 mr_get_enum (char * str, mr_intmax_t * data)
 {
-  static int enum_max_length = 0;
-  if (0 == enum_max_length)
-    mr_ic_foreach (&mr_conf.enum_by_name, enum_names_visitor, &enum_max_length);
-  
   char * name = str;
-  int size = 0;
+  while (isalnum ((unsigned char)*str) || ('_' == *str))
+    ++str;
 
-  while (isalnum (*str) || ('_' == *str))
+  /*
+    The name comes from the document, so it is copied to the heap, not to the
+    stack. A bound of the length cached from the registered names was shared by
+    the threads and missed names of types that were registered later.
+  */
+  char * name_ = mr_strndup (name, str - name);
+  if (NULL == name_)
     {
-      ++str;
-      if (++size > enum_max_length)
-        {
-          MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNKNOWN_ENUM, name);
-          return (NULL);
-        }
+      MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);
+      return (NULL);
     }
-  
-  char name_[size + 1];
-  memcpy (name_, name, size);
-  name_[size] = 0;
 
   /* an unknown name is an error as an unknown field, not a zero */
   if ((0 != strcmp (name_, "true")) && (0 != strcmp (name_, "false")) && (NULL == mr_get_enum_by_name (name_)))
     {
       MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNKNOWN_ENUM, name_);
+      MR_FREE (name_);
       return (NULL);
     }
 
   *data = mr_get_enum_value_by_name (name_);
+  MR_FREE (name_);
   return (str);
 }
 
