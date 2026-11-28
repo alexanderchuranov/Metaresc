@@ -57,9 +57,23 @@ int mr_ra_printf_bool_default (mr_rarray_t * mr_ra_str, mr_ptrdes_t * ptrdes)
   int mr_ra_printf_ ## TYPE ## _default (mr_rarray_t * mr_ra_str, mr_ptrdes_t * ptrdes)	\
   { return (mr_ra_printf (mr_ra_str, TMPLT, *(TYPE *)ptrdes->data.ptr)); }
 
-MR_RA_PRINTF_TMPLT (float, "%." MR_STRINGIFY_READONLY (MR_FLT_DIG) "g");
-MR_RA_PRINTF_TMPLT (double, "%." MR_STRINGIFY_READONLY (MR_DBL_DIG) "g");
-MR_RA_PRINTF_TMPLT (long_double_t, "%." MR_STRINGIFY_READONLY (MR_LDBL_DIG) "Lg");
+/*
+  Defines int mr_ra_printf_<TYPE>_default (mr_rarray_t * mr_ra_str, mr_ptrdes_t * ptrdes)
+  for floating point TYPE. A negative zero is printed as -0.0: the text loaders
+  read -0 as the integer zero, which has no sign.
+*/
+#define MR_RA_PRINTF_FLOAT_TMPLT(TYPE, TMPLT)				\
+  int mr_ra_printf_ ## TYPE ## _default (mr_rarray_t * mr_ra_str, mr_ptrdes_t * ptrdes)	\
+  {									\
+    TYPE value = *(TYPE *)ptrdes->data.ptr;				\
+    if ((0 == value) && __builtin_signbit (value))			\
+      return (mr_ra_append_string (mr_ra_str, "-0.0"));		\
+    return (mr_ra_printf (mr_ra_str, TMPLT, value));			\
+  }
+
+MR_RA_PRINTF_FLOAT_TMPLT (float, "%." MR_STRINGIFY_READONLY (MR_FLT_DIG) "g");
+MR_RA_PRINTF_FLOAT_TMPLT (double, "%." MR_STRINGIFY_READONLY (MR_DBL_DIG) "g");
+MR_RA_PRINTF_FLOAT_TMPLT (long_double_t, "%." MR_STRINGIFY_READONLY (MR_LDBL_DIG) "Lg");
 
 MR_RA_PRINTF_TMPLT (int8_t, "%" SCNi8);
 MR_RA_PRINTF_TMPLT (uint8_t, "%" SCNu8);
