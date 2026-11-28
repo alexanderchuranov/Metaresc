@@ -42,7 +42,7 @@ endif
 endif
 
 if HAVE_LIBXML2
-  check_PROGRAMS += smoke_xml2
+  check_PROGRAMS += smoke_xml2 xml2_long_list
 if HAVE_EXECINFO
   check_PROGRAMS += mf_xml2_save mf_xml2_load
 endif

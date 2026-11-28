@@ -505,6 +505,12 @@ mr_xml1_save (mr_ptrdes_t * ptrs)
 
 #ifdef HAVE_LIBXML2
 
+/* context of xml2_save_node */
+typedef struct xml2_save_context_t {
+  mr_rarray_t * mr_ra_str; /* buffer for formatted values */
+  xmlDocPtr doc; /* the document of the nodes */
+} xml2_save_context_t;
+
 /**
  * DFS visitor that builds a libxml2 node for a node with its value and
  * reference attributes, and links it to the node of the parent.
@@ -512,7 +518,7 @@ mr_xml1_save (mr_ptrdes_t * ptrs)
  * @param idx index of the node
  * @param level depth of the node
  * @param order DFS order, only pre-order is handled
- * @param context buffer for formatted values
+ * @param context xml2_save_context_t
  * @return status
  */
 static mr_status_t
@@ -521,7 +527,8 @@ xml2_save_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t orde
   if (MR_DFS_PRE_ORDER != order)
     return (MR_SUCCESS);
 
-  mr_rarray_t * mr_ra_str = context;
+  xml2_save_context_t * xml2_save_context = context;
+  mr_rarray_t * mr_ra_str = xml2_save_context->mr_ra_str;
   mr_idx_t parent = ptrs[idx].parent;
   char number[MR_INT_TO_STRING_BUF_SIZE];
 
@@ -544,7 +551,12 @@ xml2_save_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t orde
       return (MR_FAILURE);
 
   char * name = ptrs[idx].fdp ? ptrs[idx].fdp->name.str : MR_DEFAULT_NODE_NAME;
-  xmlNodePtr node = xmlNewNode (NULL, BAD_CAST name);
+  /*
+    The node belongs to the document from the start. A node added to a node of
+    another document gets the document by xmlSetTreeDoc, which recurses over
+    the whole subtree: the root of a list of 100000 nodes overflowed the stack.
+  */
+  xmlNodePtr node = xmlNewDocNode (xml2_save_context->doc, NULL, BAD_CAST name, NULL);
 
   if (NULL == node)
     {
@@ -582,6 +594,8 @@ xml2_save_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t orde
 
   if (parent != MR_NULL_IDX)
     xmlAddChild (ptrs[parent].vt_ptr, node);
+  else
+    xmlDocSetRootElement (xml2_save_context->doc, node);
 
   return (MR_SUCCESS);
 }
@@ -613,10 +627,9 @@ mr_xml2_save (mr_ptrdes_t * ptrs)
     MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_XML_SAVE_FAILED);
   else
     {
-      mr_ptrs_dfs (ptrs, xml2_save_node, &mr_ra_str);
-      
-      if (NULL != ptrs[1].vt_ptr)
-        xmlDocSetRootElement (doc, ptrs[1].vt_ptr);
+      xml2_save_context_t xml2_save_context = { .mr_ra_str = &mr_ra_str, .doc = doc, };
+      /* the root is the root element of the document before its children are added */
+      mr_ptrs_dfs (ptrs, xml2_save_node, &xml2_save_context);
     }
 
   if (mr_ra_str.data.ptr)
