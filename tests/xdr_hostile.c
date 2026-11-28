@@ -219,7 +219,20 @@ START_TEST (char_array_pointer_elements)
                  "count field larger than the loaded elements was accepted");
 } END_TEST
 
+/*
+  Opaque data of a length that is not a multiple of 4 is followed by padding,
+  which starts at a position that is not aligned in the buffer of the stream.
+*/
+TYPEDEF_STRUCT (odd_string_t, (char *, str), (int32_t, value));
+
+START_TEST (odd_length_string_roundtrips)
+{
+  odd_string_t orig = { .str = "abc", .value = 7 };
+  ASSERT_SAVE_LOAD (XDR, odd_string_t, &orig);
+} END_TEST
+
 MAIN_TEST_SUITE ((valid_char_array_roundtrips, "valid char array round-trips"),
+                 (odd_length_string_roundtrips, "strings of odd length round-trip through the stream in memory"),
                  (char_array_pointer_elements, "elements of pointers on char arrays have a fixed size"),
                  (valid_int_array_roundtrips, "valid int array round-trips"),
                  (oversized_char_array_rejected, "oversized char array length rejected"),

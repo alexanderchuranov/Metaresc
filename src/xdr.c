@@ -40,8 +40,11 @@ xdrra_getlong (XDR * xdrs, long * lp)
   if (ra->MR_SIZE - xdrs->x_handy < sizeof (int32_t))
     return (false);
   
+  /* the position of a value in the buffer is not necessarily aligned */
   char * base = ra->data.ptr;
-  *(int32_t*)lp = (int32_t) ntohl ((*((int32_t *)(&base[xdrs->x_handy]))));
+  uint32_t value;
+  memcpy (&value, &base[xdrs->x_handy], sizeof (value));
+  *(int32_t*)lp = (int32_t) ntohl (value);
   xdrs->x_handy += sizeof (int32_t);
   return (true);
 }
@@ -56,12 +59,14 @@ static bool_t
 xdrra_putlong (XDR * xdrs, const long * lp)
 {
   mr_rarray_t * ra = (mr_rarray_t*)xdrs->x_private;
-  int32_t * data = mr_rarray_append (ra, sizeof (int32_t));
   if (NULL == ra)
     return (false);
+  /* the end of the buffer is not necessarily aligned */
+  char * data = mr_rarray_append (ra, sizeof (int32_t));
   if (NULL == data)
     return (false);
-  *data = htonl (*(int32_t*)lp);
+  uint32_t value = htonl (*(int32_t*)lp);
+  memcpy (data, &value, sizeof (value));
   xdrs->x_handy += sizeof (int32_t);
   return (true);
 }
@@ -101,7 +106,7 @@ static bool_t
 xdrra_putbytes (XDR * xdrs, const char * addr, u_int len)
 {
   mr_rarray_t * ra = (mr_rarray_t*)xdrs->x_private;
-  int32_t * data;
+  char * data; /* bytes of padding may start at any position */
   if (NULL == ra)
     return (false);
   data = mr_rarray_append (ra, len);
