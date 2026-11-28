@@ -248,7 +248,7 @@ static void *
 counting_calloc (const char * filename, const char * function, int line, size_t count, size_t size)
 {
   void * ptr = saved_calloc (filename, function, line, count, size);
-  if (0 == strcmp (function, "xdr_load_string"))
+  if ((0 == strcmp (function, "xdr_load_string")) || (0 == strcmp (function, "xdr_load_opaque")))
     ++string_allocations;
   if (ptr)
     ++live_allocations;
@@ -368,10 +368,153 @@ START_TEST (string_length_that_wraps_rejected) {
   MR_FREE (ra.data.ptr);
 } END_TEST
 
+/*
+  A length or a size in the stream comes before the data. The loader allocates
+  only as much as the stream has data, so a short stream with a huge size does
+  not allocate gigabytes.
+*/
+typedef char hostile_dyn_t[4]; /* no descriptor: a pointer on it is a dynamic string */
+TYPEDEF_STRUCT (hostile_alloc_string_t, (char *, str));
+TYPEDEF_STRUCT (hostile_alloc_ints_t, (int32_t *, ptr, , , { "count" }, "count_field_name"), (int, count));
+TYPEDEF_STRUCT (hostile_alloc_bytes_t, (uint8_t *, ptr, , , { "count" }, "count_field_name"), (int, count));
+TYPEDEF_STRUCT (hostile_alloc_dyn_t, (hostile_dyn_t *, ptr));
+
+static size_t largest_allocation = 0;
+static void * (*recorded_calloc) (const char *, const char *, int, size_t, size_t);
+static void * (*recorded_realloc) (const char *, const char *, int, void *, size_t);
+
+static void *
+recording_calloc (const char * filename, const char * function, int line, size_t count, size_t size)
+{
+  if (count * size > largest_allocation)
+    largest_allocation = count * size;
+  return (recorded_calloc (filename, function, line, count, size));
+}
+
+static void *
+recording_realloc (const char * filename, const char * function, int line, void * ptr, size_t size)
+{
+  if (size > largest_allocation)
+    largest_allocation = size;
+  return (recorded_realloc (filename, function, line, ptr, size));
+}
+
+/* encodes the given 32-bit words */
+static mr_rarray_t
+encode_words (int count, uint32_t * words)
+{
+  XDR xdrs;
+  mr_rarray_t ra = { .type = "uint8_t" };
+  int i;
+  mr_xdrra_create (&xdrs, &ra, XDR_ENCODE);
+  for (i = 0; i < count; ++i)
+    ck_assert_msg (xdr_uint32_t (&xdrs, &words[i]), "failed to encode a word");
+  return (ra);
+}
+
+#define ASSERT_ALLOCATION_BOUNDED(TYPE, ...) ({                         \
+      uint32_t words[] = { __VA_ARGS__ };                               \
+      mr_rarray_t ra = encode_words (sizeof (words) / sizeof (words[0]), words); \
+      TYPE x;                                                           \
+      memset (&x, 0, sizeof (x));                                       \
+      largest_allocation = 0;                                           \
+      recorded_calloc = mr_conf.mr_mem.calloc;                          \
+      recorded_realloc = mr_conf.mr_mem.realloc;                        \
+      mr_conf.mr_mem.calloc = recording_calloc;                         \
+      mr_conf.mr_mem.realloc = recording_realloc;                       \
+      mr_status_t status = MR_LOAD_XDR_RA (TYPE, &ra, &x);              \
+      mr_conf.mr_mem.calloc = recorded_calloc;                          \
+      mr_conf.mr_mem.realloc = recorded_realloc;                        \
+      ck_assert_msg (MR_FAILURE == status, "truncated " #TYPE " was loaded"); \
+      /* a chunk of a stream of unknown length, not gigabytes */       \
+      ck_assert_msg (largest_allocation < (2 << 20), "a stream of %zu bytes allocated %zu bytes for " #TYPE, \
+                     (size_t)ra.MR_SIZE, largest_allocation);           \
+      MR_FREE (ra.data.ptr);                                            \
+    })
+
+START_TEST (allocation_bounded_by_stream)
+{
+  /* flags, then the size of the data, then nothing */
+  ASSERT_ALLOCATION_BOUNDED (hostile_alloc_string_t, 0, 0xFFFFFFF0);
+  ASSERT_ALLOCATION_BOUNDED (hostile_alloc_ints_t, 0, 0xFFFFFFFC);
+  ASSERT_ALLOCATION_BOUNDED (hostile_alloc_bytes_t, 0, 0xFFFFFFFC);
+  /* a dynamic string has a single element with its own length */
+  ASSERT_ALLOCATION_BOUNDED (hostile_alloc_dyn_t, 0, 1, 0xFFFFFFF0);
+} END_TEST
+
+/* blocks larger than the chunk that the loader allocates ahead still load */
+TYPEDEF_STRUCT (big_element_t,
+                (int32_t, value),
+                (char *, name),
+                (int32_t *, other, , "points to the value of another element"));
+TYPEDEF_STRUCT (big_block_t,
+                (big_element_t *, elements, , , { "count" }, "count_field_name"),
+                (int, count),
+                (char *, text),
+                (uint8_t *, bytes, , , { "bytes_count" }, "count_field_name"),
+                (int, bytes_count));
+
+START_TEST (big_blocks_roundtrip)
+{
+  /* the elements and the text are larger than the chunk that a stream of unknown length allocates */
+  enum { COUNT = 100000, TEXT = 1500000 };
+  big_block_t orig = { .count = COUNT, .bytes_count = TEXT };
+  int i;
+
+  orig.elements = MR_CALLOC (COUNT, sizeof (orig.elements[0]));
+  orig.text = MR_CALLOC (TEXT + 1, sizeof (char));
+  orig.bytes = MR_CALLOC (TEXT, sizeof (uint8_t));
+  ck_assert_msg (orig.elements && orig.text && orig.bytes, "out of memory");
+  for (i = 0; i < COUNT; ++i)
+    {
+      orig.elements[i].value = i;
+      orig.elements[i].name = (i % 2) ? "odd" : "even";
+      orig.elements[i].other = &orig.elements[(i * 7919) % COUNT].value;
+    }
+  for (i = 0; i < TEXT; ++i)
+    orig.bytes[i] = orig.text[i] = 'a' + i % 26;
+
+  mr_rarray_t ra = MR_SAVE_XDR_RA (big_block_t, &orig);
+  ck_assert_msg (ra.data.ptr != NULL, "save failed");
+  big_block_t loaded;
+  memset (&loaded, 0, sizeof (loaded));
+  ck_assert_msg (MR_SUCCESS == MR_LOAD_XDR_RA (big_block_t, &ra, &loaded), "load failed");
+  ck_assert_msg (0 == MR_CMP_STRUCTS (big_block_t, &orig, &loaded), "loaded data differs");
+  for (i = 0; i < COUNT; ++i)
+    ck_assert_msg (loaded.elements[i].other == &loaded.elements[(i * 7919) % COUNT].value,
+                   "reference of element %d points outside of the loaded block", i);
+
+  MR_FREE_RECURSIVELY (big_block_t, &loaded);
+
+  /* the length of a stream in a file is not known, so the blocks grow while they are read */
+  FILE * file = tmpfile ();
+  ck_assert_msg (file != NULL, "tmpfile failed");
+  ck_assert_msg (ra.MR_SIZE == fwrite (ra.data.ptr, 1, ra.MR_SIZE, file), "write of the stream failed");
+  rewind (file);
+  XDR xdrs;
+  xdrstdio_create (&xdrs, file, XDR_DECODE);
+  memset (&loaded, 0, sizeof (loaded));
+  ck_assert_msg (MR_SUCCESS == MR_LOAD_XDR (big_block_t, &xdrs, &loaded), "load from a file failed");
+  xdr_destroy (&xdrs);
+  fclose (file);
+  ck_assert_msg (0 == MR_CMP_STRUCTS (big_block_t, &orig, &loaded), "data loaded from a file differs");
+  for (i = 0; i < COUNT; ++i)
+    ck_assert_msg (loaded.elements[i].other == &loaded.elements[(i * 7919) % COUNT].value,
+                   "reference of element %d loaded from a file points outside of the loaded block", i);
+  MR_FREE_RECURSIVELY (big_block_t, &loaded);
+
+  MR_FREE (ra.data.ptr);
+  MR_FREE (orig.elements);
+  MR_FREE (orig.text);
+  MR_FREE (orig.bytes);
+} END_TEST
+
 MAIN_TEST_SUITE ((valid_char_array_roundtrips, "valid char array round-trips"),
                  (odd_length_string_roundtrips, "strings of odd length round-trip through the stream in memory"),
                  (union_discriminator_freed, "a discriminator of a union is freed on every failure"),
                  (long_name_of_registered_pointer_branch, "a long name of a branch of mr_ptr_t loads"),
+                 (allocation_bounded_by_stream, "a size in a short stream does not allocate memory the stream does not have"),
+                 (big_blocks_roundtrip, "blocks larger than the chunk of the loader round-trip"),
                  (char_array_pointer_elements, "elements of pointers on char arrays have a fixed size"),
                  (valid_int_array_roundtrips, "valid int array round-trips"),
                  (oversized_char_array_rejected, "oversized char array length rejected"),
