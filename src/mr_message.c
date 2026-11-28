@@ -77,7 +77,8 @@ mr_message_format (mr_message_id_t message_id, va_list args)
         }
     }
 
-  if ((message_id <= sizeof (messages) / sizeof (messages[0])) && messages[message_id])
+  /* the identifier comes from the caller: a message handler may get any value */
+  if (((unsigned)message_id < sizeof (messages) / sizeof (messages[0])) && messages[message_id])
     format = messages[message_id];
 
   if (format)
@@ -111,8 +112,7 @@ mr_message (const char * file_name, const char * func_name, int line, mr_log_lev
       static const char * log_level_str[] =
         { MR_FOREACH (LL_INIT, ALL, TRACE, DEBUG, INFO, WARN, ERROR, FATAL, OFF) };
 
-      if (((int)log_level >= 0)
-          && ((int)log_level <= sizeof (log_level_str) / sizeof (log_level_str[0])))
+      if ((unsigned)log_level < sizeof (log_level_str) / sizeof (log_level_str[0]))
         if (log_level_str[log_level])
           log_level_str_ = log_level_str[log_level];
 
