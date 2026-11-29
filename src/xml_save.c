@@ -505,11 +505,10 @@ mr_xml1_save (mr_ptrdes_t * ptrs)
 
 #ifdef HAVE_LIBXML2
 
-/* context of xml2_save_node */
-typedef struct xml2_save_context_t {
-  mr_rarray_t * mr_ra_str; /* buffer for formatted values */
-  xmlDocPtr doc; /* the document of the nodes */
-} xml2_save_context_t;
+TYPEDEF_STRUCT (xml2_save_context_t, ATTRIBUTES ( , "context of xml2_save_node"),
+                (mr_rarray_t *, mr_ra_str, , "buffer for formatted values"),
+                VOID (xmlDocPtr, doc, , "the document of the nodes, a type of libxml2"),
+                );
 
 /**
  * DFS visitor that builds a libxml2 node for a node with its value and
