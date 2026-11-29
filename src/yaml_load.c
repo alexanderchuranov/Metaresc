@@ -7,20 +7,18 @@
  * by position: a reference to an index that no node declares marks the
  * node at that position as referenced.
  * @param ptrs array with descriptors of loaded data
+ * @return status, failure if two nodes have the same reference index or out of memory
  */
-static void
+static mr_status_t
 add_missed_crossrefs (mr_ra_ptrdes_t * ptrs)
 {
   mr_idx_t i, count = ptrs->size / sizeof (ptrs->ra[0]);
   mr_ref_idx_set_t set;
+  mr_status_t status = MR_SUCCESS;
 
-  /*
-    On failure mr_set_crossrefs reports the references that are not resolved.
-    It also reports the nodes with the same reference index, so they are not
-    reported here.
-  */
-  if (MR_SUCCESS != mr_ref_idx_set_new (&set, ptrs, false))
-    return;
+  /* reports nodes with the same reference index, mr_set_crossrefs is not reached then */
+  if (MR_SUCCESS != mr_ref_idx_set_new (&set, ptrs))
+    return (MR_FAILURE);
 
   for (i = 1; i < count; ++i)
     if (ptrs->ra[i].flags & (MR_IS_REFERENCE | MR_IS_CONTENT_REFERENCE))
@@ -31,12 +29,14 @@ add_missed_crossrefs (mr_ra_ptrdes_t * ptrs)
           {
             ptrs->ra[ref_idx].idx = ref_idx;
             ptrs->ra[ref_idx].flags |= MR_IS_REFERENCED;
-            if (MR_SUCCESS != mr_ref_idx_set_add (&set, ref_idx))
+            status = mr_ref_idx_set_add (&set, ref_idx);
+            if (MR_SUCCESS != status)
               break;
           }
       }
 
   mr_ref_idx_set_free (&set);
+  return (status);
 }
 
 /**
@@ -267,7 +267,7 @@ mr_yaml_load (char * str, mr_ra_ptrdes_t * ptrs)
     }
 
   if (MR_SUCCESS == status)
-    add_missed_crossrefs (ptrs);
+    status = add_missed_crossrefs (ptrs);
 
   return (status);
 }

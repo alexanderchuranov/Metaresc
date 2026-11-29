@@ -1,6 +1,7 @@
 #include <check.h>
 #include <metaresc.h>
 #include <regression.h>
+#include <mr_load.h>
 
 /*
   The type of the data in mr_res_t is defined by the text field `type`, which
@@ -536,7 +537,51 @@ START_TEST (load_big_reference_index) {
 #endif /* HAVE_LIBYAML */
 } END_TEST
 
+#define ASSERT_SAVE_REF_IDX_SET(METHOD, SET) ({                         \
+      mr_rarray_t saved = MR_SAVE_ ## METHOD ## _RA (mr_ref_idx_set_t, SET); \
+      ck_assert_msg (saved.data.ptr != NULL, "save of mr_ref_idx_set_t with " #METHOD " failed"); \
+      MR_FREE (saved.data.ptr);                                         \
+    })
+
+/* the set of reference indexes is a registered type: it saves with all its nodes */
+START_TEST (ref_idx_set_save) {
+  mr_ptrdes_t nodes[4];
+  memset (nodes, 0, sizeof (nodes));
+  nodes[1].idx = 7;
+  nodes[3].idx = 9;
+  mr_ra_ptrdes_t ptrs = { .ra = nodes, .size = sizeof (nodes), };
+  mr_ref_idx_set_t set;
+  ck_assert_msg (MR_SUCCESS == mr_ref_idx_set_new (&set, &ptrs), "mr_ref_idx_set_new failed");
+  ck_assert_msg ((4 == set.count) && (3 == mr_ref_idx_set_find (&set, 9)) && (MR_NULL_IDX == mr_ref_idx_set_find (&set, 8)),
+                 "wrong set of reference indexes");
+
+  ALL_METHODS (ASSERT_SAVE_REF_IDX_SET, &set);
+
+  char * saved = MR_SAVE_CINIT (mr_ref_idx_set_t, &set);
+  ck_assert_msg ((saved != NULL) && (strstr (saved, ".count = 4") != NULL) && (strstr (saved, ".idx = 9") != NULL),
+                 "the nodes of the set are not saved:\n%s", saved ? saved : "NULL");
+  MR_FREE (saved);
+  mr_ref_idx_set_free (&set);
+} END_TEST
+
+/* two nodes with the same reference index are an error of the document */
+START_TEST (load_duplicate_reference_index) {
+  ASSERT_TEXT_LOAD_STATUS (CINIT, ref_idx_t, MR_SUCCESS, "{ .small = /* ref_idx = 2 */ 7, .p = /* ref = 2 */ NULL, .n = /* ref_idx = 3 */ 1 }");
+  ASSERT_TEXT_LOAD_STATUS (CINIT, ref_idx_t, MR_FAILURE, "{ .small = /* ref_idx = 2 */ 7, .p = /* ref = 2 */ NULL, .n = /* ref_idx = 2 */ 1 }");
+  ASSERT_TEXT_LOAD_STATUS (CINIT, ref_idx_t, MR_FAILURE, "{ .small = /* ref_idx = 3000000000 */ 7, .n = /* ref_idx = 3000000000 */ 1 }");
+  ASSERT_TEXT_LOAD_STATUS (SCM, ref_idx_t, MR_SUCCESS, "(\n;(ref_idx . 2)\n(small . 7)\n;(ref . 2)\n(p . nil)\n;(ref_idx . 3)\n(n . 1))");
+  ASSERT_TEXT_LOAD_STATUS (SCM, ref_idx_t, MR_FAILURE, "(\n;(ref_idx . 2)\n(small . 7)\n;(ref . 2)\n(p . nil)\n;(ref_idx . 2)\n(n . 1))");
+  ASSERT_TEXT_LOAD_STATUS (XML1, ref_idx_t, MR_SUCCESS, "<?xml version=\"1.0\"?><ref_idx_t><small ref_idx=\"2\">7</small><p ref=\"2\"/><n ref_idx=\"3\">1</n></ref_idx_t>");
+  ASSERT_TEXT_LOAD_STATUS (XML1, ref_idx_t, MR_FAILURE, "<?xml version=\"1.0\"?><ref_idx_t><small ref_idx=\"2\">7</small><p ref=\"2\"/><n ref_idx=\"2\">1</n></ref_idx_t>");
+#ifdef HAVE_LIBYAML
+  ASSERT_TEXT_LOAD_STATUS (YAML, ref_idx_t, MR_SUCCESS, "---\nsmall: &ref_idx_2 7\np: *ref_idx_2\nn: &ref_idx_3 1\n...\n");
+  ASSERT_TEXT_LOAD_STATUS (YAML, ref_idx_t, MR_FAILURE, "---\nsmall: &ref_idx_2 7\np: *ref_idx_2\nn: &ref_idx_2 1\n...\n");
+#endif /* HAVE_LIBYAML */
+} END_TEST
+
 MAIN_TEST_SUITE ((cinit_load_reference_index_is_not_node_index, "size of a reference is checked against the node it resolves to"),
+                 (load_duplicate_reference_index, "two nodes with the same reference index are rejected"),
+                 (ref_idx_set_save, "the set of reference indexes is serializable"),
                  (load_big_reference_index, "a large reference index does not allocate memory in proportion to it"),
                  (load_int_literal_out_of_range, "integers out of the range of the literal or of the field are rejected"),
                  (load_reference_index_out_of_range, "reference indexes out of 32 bits and double references are rejected"),

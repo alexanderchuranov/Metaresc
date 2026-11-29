@@ -114,7 +114,7 @@ mr_set_crossref (mr_ra_ptrdes_t * ptrs, mr_idx_t idx, mr_idx_t target)
 
   if ((target <= 0) || (target >= count))
     {
-      MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNDEFINED_REF_IDX, MR_REF_IDX, target);
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNDEFINED_REF_IDX, MR_REF_IDX, target);
       return (MR_FAILURE);
     }
 
@@ -151,25 +151,11 @@ mr_set_crossref (mr_ra_ptrdes_t * ptrs, mr_idx_t idx, mr_idx_t target)
   return (MR_SUCCESS);
 }
 
-/* the key of mr_ref_idx_set_t that stands for the searched reference index, never a node */
-#define MR_REF_IDX_SEARCH_KEY ((uintptr_t)-1)
-
 /**
- * Gives the reference index of a key of mr_ref_idx_set_t.
- * @param key node index or MR_REF_IDX_SEARCH_KEY
- * @param set the set
- * @return reference index
- */
-static inline mr_idx_t
-mr_ref_idx_set_key (mr_ptr_t key, const mr_ref_idx_set_t * set)
-{
-  return ((MR_REF_IDX_SEARCH_KEY == key.uintptr) ? set->ref_idx : set->ra[key.uintptr].idx);
-}
-
-/**
- * Hashes a reference index with the multiplier of the set. The high bits of
- * the product depend on all bits of the index.
- * @param key node index or MR_REF_IDX_SEARCH_KEY
+ * Hashes a reference index with the random multiplier of the set. The low
+ * half of the product is mixed with the high half, which depends on all bits
+ * of the index and of the multiplier.
+ * @param key node index, MR_NULL_IDX holds the reference index that is looked up
  * @param context the set
  * @return hash value
  */
@@ -177,7 +163,8 @@ static mr_hash_value_t
 mr_ref_idx_set_hash (mr_ptr_t key, const void * context)
 {
   const mr_ref_idx_set_t * set = context;
-  return ((mr_ref_idx_set_key (key, set) * set->seed) >> 32);
+  uint64_t product = set->ra[key.uintptr].idx * set->seed;
+  return (product ^ (product >> 32));
 }
 
 /**
@@ -201,18 +188,18 @@ mr_ref_idx_set_seed (mr_ref_idx_set_t * set)
 static int
 mr_ref_idx_set_cmp (mr_ptr_t x, mr_ptr_t y, const void * context)
 {
-  mr_idx_t x_idx = mr_ref_idx_set_key (x, context);
-  mr_idx_t y_idx = mr_ref_idx_set_key (y, context);
+  const mr_ref_idx_set_t * set = context;
+  mr_idx_t x_idx = set->ra[x.uintptr].idx;
+  mr_idx_t y_idx = set->ra[y.uintptr].idx;
   return ((x_idx > y_idx) - (x_idx < y_idx));
 }
 
 /**
- * Adds a node with a reference index to the set. If another node has the same
- * reference index, the added node replaces it, and a warning is reported if
- * the set was made with warn_collisions.
+ * Adds a node with a reference index to the set. Two nodes with the same
+ * reference index are an error of the document.
  * @param set the set
  * @param node index of the node
- * @return status, failure if out of memory
+ * @return status, failure if another node has the same reference index or out of memory
  */
 mr_status_t
 mr_ref_idx_set_add (mr_ref_idx_set_t * set, mr_idx_t node)
@@ -226,9 +213,8 @@ mr_ref_idx_set_add (mr_ref_idx_set_t * set, mr_idx_t node)
     }
   if (found->uintptr != node)
     {
-      if (set->warn_collisions)
-        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_IDS_COLLISION, MR_REF_IDX, set->ra[node].idx);
-      *found = key;
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_IDS_COLLISION, MR_REF_IDX, set->ra[node].idx);
+      return (MR_FAILURE);
     }
   return (MR_SUCCESS);
 }
@@ -237,11 +223,10 @@ mr_ref_idx_set_add (mr_ref_idx_set_t * set, mr_idx_t node)
  * Builds the set of the nodes of a document that have a reference index.
  * @param set the set, must be freed with mr_ref_idx_set_free on success
  * @param ptrs nodes of the document
- * @param warn_collisions report nodes with the same reference index
  * @return status
  */
 mr_status_t
-mr_ref_idx_set_new (mr_ref_idx_set_t * set, mr_ra_ptrdes_t * ptrs, bool warn_collisions)
+mr_ref_idx_set_new (mr_ref_idx_set_t * set, mr_ra_ptrdes_t * ptrs)
 {
   mr_res_t context = {
     .data = { set },
@@ -251,9 +236,8 @@ mr_ref_idx_set_new (mr_ref_idx_set_t * set, mr_ra_ptrdes_t * ptrs, bool warn_col
   mr_idx_t i, count = ptrs->size / sizeof (ptrs->ra[0]);
 
   set->ra = ptrs->ra;
-  set->ref_idx = MR_NULL_IDX;
+  set->count = count;
   set->seed = mr_ref_idx_set_seed (set);
-  set->warn_collisions = warn_collisions;
   if (MR_SUCCESS != mr_ic_new (&set->ic, mr_ref_idx_set_hash, mr_ref_idx_set_cmp, "uintptr", MR_IC_HASH, &context))
     return (MR_FAILURE);
 
@@ -276,10 +260,12 @@ mr_ref_idx_set_new (mr_ref_idx_set_t * set, mr_ra_ptrdes_t * ptrs, bool warn_col
 mr_idx_t
 mr_ref_idx_set_find (mr_ref_idx_set_t * set, mr_idx_t ref_idx)
 {
-  if (MR_NULL_IDX == ref_idx)
+  if ((MR_NULL_IDX == ref_idx) || (0 == set->count))
     return (MR_NULL_IDX);
-  set->ref_idx = ref_idx;
-  mr_ptr_t * found = mr_ic_find (&set->ic, (mr_ptr_t){ .uintptr = MR_REF_IDX_SEARCH_KEY });
+  /* the node MR_NULL_IDX is not a node of the document: it holds the searched index for the lookup */
+  set->ra[MR_NULL_IDX].idx = ref_idx;
+  mr_ptr_t * found = mr_ic_find (&set->ic, (mr_ptr_t){ .uintptr = MR_NULL_IDX });
+  set->ra[MR_NULL_IDX].idx = MR_NULL_IDX;
   return (found ? found->uintptr : MR_NULL_IDX);
 }
 
@@ -308,7 +294,7 @@ mr_set_crossrefs (mr_ra_ptrdes_t * ptrs)
   mr_ref_idx_set_t set;
 
   /* a set and not a table indexed by the reference index: the indexes come from the document */
-  if (MR_SUCCESS != mr_ref_idx_set_new (&set, ptrs, true))
+  if (MR_SUCCESS != mr_ref_idx_set_new (&set, ptrs))
     return (MR_FAILURE);
 
   mr_status_t status = MR_SUCCESS;
@@ -320,7 +306,7 @@ mr_set_crossrefs (mr_ra_ptrdes_t * ptrs)
         mr_idx_t idx = mr_ref_idx_set_find (&set, ptrs->ra[i].first_child);
         if (MR_NULL_IDX == idx)
           {
-            MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNDEFINED_REF_IDX, MR_REF_IDX, ptrs->ra[i].first_child);
+            MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNDEFINED_REF_IDX, MR_REF_IDX, ptrs->ra[i].first_child);
             status = MR_FAILURE;
             continue;
           }

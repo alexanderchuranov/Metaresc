@@ -9,17 +9,17 @@
   the values of the indexes. The hash is seeded at random, so a document can
   not choose indexes that fall into one bucket. It keeps a pointer on itself,
   so it must not be moved, and the nodes must not be reallocated while it is
-  used.
+  used. mr_ref_idx_set_find puts the searched index into the node MR_NULL_IDX
+  for the time of the lookup.
 */
-typedef struct mr_ref_idx_set_t {
-  mr_ic_t ic;
-  mr_ptrdes_t * ra; /* nodes of the document */
-  mr_idx_t ref_idx; /* the reference index that mr_ref_idx_set_find looks for */
-  uint64_t seed; /* random odd multiplier of the hash */
-  bool warn_collisions; /* report nodes with the same reference index */
-} mr_ref_idx_set_t;
+TYPEDEF_STRUCT (mr_ref_idx_set_t, ATTRIBUTES ( , "set of the nodes of a document keyed by their reference index"),
+                (mr_ic_t, ic, , "set of the indexes of the nodes"),
+                (mr_ptrdes_t *, ra, , "nodes of the document", { "count" }, "count_field_name"),
+                (mr_idx_t, count, , "number of the nodes"),
+                (uint64_t, seed, , "random odd multiplier of the hash"),
+                );
 
-extern mr_status_t mr_ref_idx_set_new (mr_ref_idx_set_t * set, mr_ra_ptrdes_t * ptrs, bool warn_collisions);
+extern mr_status_t mr_ref_idx_set_new (mr_ref_idx_set_t * set, mr_ra_ptrdes_t * ptrs);
 extern mr_status_t mr_ref_idx_set_add (mr_ref_idx_set_t * set, mr_idx_t node);
 extern mr_idx_t mr_ref_idx_set_find (mr_ref_idx_set_t * set, mr_idx_t ref_idx);
 extern void mr_ref_idx_set_free (mr_ref_idx_set_t * set);
