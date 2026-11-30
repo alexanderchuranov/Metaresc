@@ -37,7 +37,7 @@ jobs:
           cd tests
           sed -i.bak -e "s/long double, long_double/double, long_double/" mr_types.c
           rm -f mr_types
-          CK_TIMEOUT_MULTIPLIER=2 make valgrind -j $(nproc) || ( cat test-suite.log ; false )
+          CK_TIMEOUT_MULTIPLIER=3 make valgrind -j $(nproc) || ( cat test-suite.log ; false )
       - name: check with address sanitizer
         run: |
           make clean
