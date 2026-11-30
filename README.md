@@ -185,7 +185,7 @@ stub that will use `metaresc.h`.
   
 int main (int argc, char * argv[])
 {
-  printf ("Hello world!\n");
+  MR_PRINT ("Hello world!\n");
   return (EXIT_SUCCESS);
 }
 ```
@@ -551,7 +551,7 @@ both with GCC and Clang).
   */
   if (dump)
     {
-      printf ("array = %s", dump);
+      MR_PRINT ("array = ", dump);
       MR_FREE (dump);
     }
 ```
@@ -1110,13 +1110,13 @@ int main (void)
   blob_t blob = { .name = "sample", .MR_OPAQUE_DATA = bytes, .size = sizeof (bytes) };
 
   mr_rarray_t ra = MR_SAVE_XDR_RA (blob_t, &blob);
-  printf ("XDR stream: %u bytes\n", (unsigned)ra.MR_SIZE);
+  MR_PRINT ("XDR stream: ", ra.MR_SIZE, " bytes\n");
 
   blob_t loaded;
   memset (&loaded, 0, sizeof (loaded));
   if (MR_SUCCESS == MR_LOAD_XDR_RA (blob_t, &ra, &loaded))
-    printf ("loaded %u bytes, same content: %s\n", (unsigned)loaded.size,
-            memcmp (loaded.MR_OPAQUE_DATA, bytes, sizeof (bytes)) ? "no" : "yes");
+    MR_PRINT ("loaded ", loaded.size, " bytes, same content: ",
+              memcmp (loaded.MR_OPAQUE_DATA, bytes, sizeof (bytes)) ? "no" : "yes", "\n");
   MR_FREE_RECURSIVELY (blob_t, &loaded);
   MR_FREE (loaded.MR_OPAQUE_DATA);
   MR_FREE (ra.data.ptr);
@@ -1166,18 +1166,18 @@ int main (void)
   blob_t blob = { .bytes = bytes, .size = sizeof (bytes) };
 
   mr_rarray_t ra = MR_SAVE_XDR_RA (blob_t, &blob);
-  printf ("XDR stream of the array of bytes: %u bytes\n", (unsigned)ra.MR_SIZE);
+  MR_PRINT ("XDR stream of the array of bytes: ", ra.MR_SIZE, " bytes\n");
   MR_FREE (ra.data.ptr);
 
   blob.xdr_serialization = true;
   ra = MR_SAVE_XDR_RA (blob_t, &blob);
-  printf ("XDR stream of the opaque data: %u bytes\n", (unsigned)ra.MR_SIZE);
+  MR_PRINT ("XDR stream of the opaque data: ", ra.MR_SIZE, " bytes\n");
 
   blob_t loaded;
   memset (&loaded, 0, sizeof (loaded));
   if (MR_SUCCESS == MR_LOAD_XDR_RA (blob_t, &ra, &loaded))
-    printf ("loaded %u bytes, same content: %s\n", (unsigned)loaded.size,
-            memcmp (loaded.bytes, bytes, sizeof (bytes)) ? "no" : "yes");
+    MR_PRINT ("loaded ", loaded.size, " bytes, same content: ",
+              memcmp (loaded.bytes, bytes, sizeof (bytes)) ? "no" : "yes", "\n");
   MR_FREE_RECURSIVELY (blob_t, &loaded);
   MR_FREE (loaded.MR_OPAQUE_DATA);
   MR_FREE (ra.data.ptr);
