@@ -48,6 +48,9 @@ Things that bit us:
 
 ## Sanitizers and valgrind
 
+Run the local suite without sanitizers (see `CLAUDE.md`, "Local tests").
+Sanitizers are for confirming a suspected memory bug, or when asked.
+
 - **ASan/UBSan: use gcc.** The clang package in the image has no ASan runtime
   (`libclang_rt.asan-aarch64.a` missing). Configure with the sanitizer flags
   and `--without-libdwarf`:
@@ -66,7 +69,7 @@ Things that bit us:
   `--leak-check=full --error-exitcode=1`. For a faster run configure with
   `--without-libdwarf --without-perftest` (skips the perf and libdwarf tests;
   this gave 56 of the 61 tests) and set `CK_TIMEOUT_MULTIPLIER=6`. CI runs the
-  full set with `CK_TIMEOUT_MULTIPLIER=2`; the skipped tests were not timed.
+  full set with `CK_TIMEOUT_MULTIPLIER=3`; the skipped tests were not timed.
 
 ## Debugging a suspected bug
 
