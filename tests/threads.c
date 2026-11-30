@@ -47,7 +47,8 @@ format_message (mr_message_id_t message_id, ...)
 static void *
 worker (void * arg)
 {
-  long failures = 0;
+  /* a pointer is wider than long on 64 bit Windows */
+  intptr_t failures = 0;
   int i;
   for (i = 0; i < ITERATIONS; ++i)
     {
@@ -82,7 +83,7 @@ START_TEST (concurrent_load_save) {
     {
       void * failures = NULL;
       ck_assert_msg (0 == pthread_join (threads[i], &failures), "pthread_join failed");
-      ck_assert_msg (NULL == failures, "thread %d had %ld failures", i, (long)failures);
+      ck_assert_msg (NULL == failures, "thread %d had %" PRIdPTR " failures", i, (intptr_t)failures);
     }
 } END_TEST
 
