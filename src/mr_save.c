@@ -78,22 +78,6 @@ mr_union_discriminator_by_char_array (mr_td_t * tdp, char * name, size_t size)
 }
 
 /**
- * Calculates the size of an element of an array.
- * @param fdp field descriptor of the array
- * @return size of the element
- */
-static size_t
-mr_array_element_size (mr_fd_t * fdp)
-{
-  size_t size = fdp->stype.size;
-  int i;
-  for (i = 0; i < fdp->stype.dim.dim_count; ++i)
-    if (fdp->stype.dim.dim[i] > 0)
-      size /= fdp->stype.dim.dim[i];
-  return (size);
-}
-
-/**
  * Looks up a union branch in the discriminator overrides of a field.
  * @param ud_overrides lookup table of overrides, may be NULL
  * @param value value of the discriminator
@@ -227,7 +211,11 @@ mr_union_discriminator_by_type (mr_td_t * tdp, mr_fd_t * parent_fdp, void * disc
           if (parent_fdp->stype.mr_type_aux != MR_TYPE_POINTER)
             {
               mr_type = parent_fdp->stype.mr_type_aux;
-              size = mr_array_element_size (parent_fdp);
+              size = parent_fdp->stype.size;
+              int i;
+              for (i = 0; i < parent_fdp->stype.dim.dim_count; ++i)
+                if (parent_fdp->stype.dim.dim[i] > 0)
+                  size /= parent_fdp->stype.dim.dim[i];
               break;
             }
 
@@ -855,23 +843,6 @@ move_nodes_to_parent (mr_ra_ptrdes_t * ptrs, mr_idx_t ref_parent, mr_idx_t idx)
 }
 
 /**
- * Finds the bucket of saved nodes with a given address. The node of NULL
- * pointer (MR_NULL_IDX) is never added to the index, so it is used as the
- * lookup key. The array of nodes is not reallocated, and pointers on its
- * elements stay valid for the callers.
- * @param mr_save_data save context
- * @param addr address to look for
- * @return pointer on the index of the first node in the bucket or NULL
- */
-static mr_idx_t *
-mr_get_bucket_ptr (mr_save_data_t * mr_save_data, uintptr_t addr)
-{
-  /* mr_save sets the node of NULL pointer on exit */
-  mr_save_data->ptrs.ra[MR_NULL_IDX].data.uintptr = addr;
-  return ((mr_idx_t*)mr_ic_find (&mr_save_data->untyped_ptrs, (uintptr_t)MR_NULL_IDX));
-}
-
-/**
  * Finds the link that points on a node in the bucket of nodes with the same
  * address.
  * @param mr_save_data save context
@@ -881,7 +852,7 @@ mr_get_bucket_ptr (mr_save_data_t * mr_save_data, uintptr_t addr)
 static mr_idx_t *
 mr_get_idx_ptr (mr_save_data_t * mr_save_data, mr_idx_t idx)
 {
-  mr_idx_t * bucket = mr_get_bucket_ptr (mr_save_data, mr_save_data->ptrs.ra[idx].data.uintptr);
+  mr_idx_t * bucket = (mr_idx_t*)mr_ic_find (&mr_save_data->untyped_ptrs, (uintptr_t)idx);
   if (bucket == NULL)
     return (NULL);
 
@@ -902,7 +873,12 @@ mr_get_idx_ptr (mr_save_data_t * mr_save_data, mr_idx_t idx)
 static mr_idx_t
 mr_get_child_by_addr (mr_save_data_t * mr_save_data, mr_idx_t parent, uintptr_t addr)
 {
-  mr_idx_t * bucket = mr_get_bucket_ptr (mr_save_data, addr);
+  /*
+    The node of NULL pointer is never in the index, so it serves as the lookup
+    key with the address. mr_save restores the node on exit.
+  */
+  mr_save_data->ptrs.ra[MR_NULL_IDX].data.uintptr = addr;
+  mr_idx_t * bucket = (mr_idx_t*)mr_ic_find (&mr_save_data->untyped_ptrs, (uintptr_t)MR_NULL_IDX);
   if (bucket == NULL)
     return (MR_NULL_IDX);
 
@@ -1991,7 +1967,9 @@ mr_post_process (mr_save_data_t * mr_save_data)
             {
               ptrdes->flags |= MR_IS_NULL; /* void pointers are saved as NULL */
               uintptr_t data_ptr = *(uintptr_t*)ptrdes->data.ptr;
-              mr_idx_t * bucket = mr_get_bucket_ptr (mr_save_data, data_ptr);
+              /* look up the address with the node of NULL pointer as the key, as mr_get_child_by_addr does */
+              mr_save_data->ptrs.ra[MR_NULL_IDX].data.uintptr = data_ptr;
+              mr_idx_t * bucket = (mr_idx_t*)mr_ic_find (&mr_save_data->untyped_ptrs, (uintptr_t)MR_NULL_IDX);
               if (bucket == NULL)
                 break;
 
