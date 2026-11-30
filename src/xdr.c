@@ -292,7 +292,7 @@ xdr_load_inner (void * data, mr_fd_t * fdp, XDR * xdrs, mr_ra_ptrdes_t * ptrs, m
   if (load_handler)
     status = load_handler (xdrs, idx, ptrs);
   else
-    MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNSUPPORTED_NODE_TYPE, fdp->stype.mr_type);
+    MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNSUPPORTED_NODE_TYPE, fdp->stype.mr_type);
 
   /* non persistent descriptors are local variables of the callers, so they can't be referenced after return */
   if (fdp->non_persistent)
@@ -314,7 +314,7 @@ mr_xdr_load (void * data, mr_fd_t * fdp, XDR * xdrs)
 {
   if (NULL == data)
     {
-      MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_NULL_POINTER);
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_NULL_POINTER);
       return (MR_FAILURE);
     }
 
@@ -611,7 +611,7 @@ xdr_char_array_ (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
           uint32_t max_size = ptrdes->fdp ? ptrdes->fdp->stype.size : 0;
           if (str_len > max_size)
             {
-              MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_RANGE_CHECK, ptrdes->fdp ? ptrdes->fdp->name.str : "");
+              MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_RANGE_CHECK, ptrdes->fdp ? ptrdes->fdp->name.str : "");
               return (MR_FAILURE);
             }
         }
@@ -812,14 +812,14 @@ xdr_load_union (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
     A NULL string or a reference is not a name of a branch.
   */
   if ((MR_SUCCESS != xdr_load_string (xdrs, 0, &ptrs_)) || (NULL == discriminator))
-    MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNION_DISCRIMINATOR_ERROR, discriminator ? discriminator : "");
+    MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNION_DISCRIMINATOR_ERROR, discriminator ? discriminator : "");
   else if (0 == tdp->param.struct_param.fields_count) /* check for an empty union */
     status = MR_SUCCESS;
   else
     {
       mr_fd_t * fdp = mr_get_fd_by_name (tdp, discriminator);
       if (NULL == fdp)
-        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNION_DISCRIMINATOR_ERROR, discriminator);
+        MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNION_DISCRIMINATOR_ERROR, discriminator);
       else
         status = xdr_load_inner (data + fdp->offset, fdp, xdrs, ptrs, idx);
     }
@@ -1261,7 +1261,7 @@ xdr_save_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order
   if (save_handler)
     return (save_handler (xdrs, idx, &mr_ra_ptrdes));
 
-  MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNSUPPORTED_NODE_TYPE, ptrs[idx].mr_type);
+  MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNSUPPORTED_NODE_TYPE, ptrs[idx].mr_type);
   return (MR_FAILURE);
 }
 
