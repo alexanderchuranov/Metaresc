@@ -473,27 +473,6 @@ START_TEST (resizable_mr_ptr) {
 
   /********************************************************************************************************/
 
-#ifdef HAVE_RPC_TYPES_H
-#undef TEST_METHODS
-#define TEST_METHODS XDR
-
-TYPEDEF_STRUCT (resizable_array_as_opaque_data_t,
-                (int8_t *, MR_OPAQUE_DATA, , , { "size" }, "size_field_name"),
-                VOID (int, size),
-                );
-
-START_TEST (resizable_array_as_opaque_data) {
-  resizable_array_as_opaque_data_t orig =
-    {
-      .MR_OPAQUE_DATA = (__typeof__ (orig.MR_OPAQUE_DATA[0])[]){ -1, 1, },
-      .size = 2 * sizeof (orig.MR_OPAQUE_DATA[0]),
-    };
-  ALL_METHODS (ASSERT_SAVE_LOAD, resizable_array_as_opaque_data_t, &orig);
-} END_TEST
-#endif /* HAVE_RPC_TYPES_H */
-
-  /********************************************************************************************************/
-
 MAIN_TEST_SUITE (
                  (resizable_array_size, "test pointer as a resizable array casted by name of size field as char[]"),
                  (resizable_array_count, "test pointer as a resizable array casted by name of count field as char[]"),
@@ -524,7 +503,4 @@ MAIN_TEST_SUITE (
                  (resizable_array_without_size_casted_by_string, "test pointer as a resizable array with non-serializable size casted by name of the size field as string"),
                  (resizable_array_without_count_casted_by_string, "test pointer as a resizable array with non-serializable count casted by name of the size field as string"),
                  (resizable_mr_ptr, "test mr_ptr_t as a resizable array")
-#ifdef HAVE_RPC_TYPES_H
-                 , (resizable_array_as_opaque_data, "test pointer as a resizable array as opaque data")
-#endif /* HAVE_RPC_TYPES_H */
                  );

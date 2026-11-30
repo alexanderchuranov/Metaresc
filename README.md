@@ -37,6 +37,7 @@ of structures, generic sorting.
       - [Fields renaming for serialization/deserialization](#fields-renaming-for-serializationdeserialization)
       - [Field declaration](#field-declaration)
       - [Pointer declaration](#pointer-declaration)
+      - [Opaque data in XDR](#opaque-data-in-xdr)
       - [Function pointer declaration](#function-pointer-declaration)
       - [Bitfields declaration](#bitfields-declaration)
       - [Union declaration](#union-declaration)
@@ -1078,6 +1079,135 @@ TYPEDEF_STRUCT (resizable_array_t,
 		ssize_t MR_POINTER_COUNT_FIELD (array),
 		);
 ```
+
+#### Opaque data in XDR
+A `void *` field named `MR_OPAQUE_DATA` with a size field is a block of
+raw bytes. XDR writes the block as it is, with the size from the size
+field, and loads it back into a newly allocated block. The size field
+holds the number of bytes and is declared with `"size_field_name"` or
+`"size_field_offset"`. `void` has no elements, so a count field
+(`"count_field_name"`, `"count_field_offset"`) of a `void *` is also
+read as a number of bytes. The loader rejects a stream whose size
+field does not match the block. Text formats (XML, JSON, YAML, CINIT,
+SCM) do not know the content of a `void *` and save it as NULL. A
+pointer of any other type named `MR_OPAQUE_DATA` is an ordinary pointer
+in all formats.
+
+```c
+#include <stdio.h>
+#include <string.h>
+#include <metaresc.h>
+
+TYPEDEF_STRUCT (blob_t,
+                (char *, name),
+                (void *, MR_OPAQUE_DATA, , "raw bytes of the blob", { "size" }, "size_field_name"),
+                (uint32_t, size),
+                );
+
+int main (void)
+{
+  unsigned char bytes[] = { 0xde, 0xad, 0xbe, 0xef, 0x42 };
+  blob_t blob = { .name = "sample", .MR_OPAQUE_DATA = bytes, .size = sizeof (bytes) };
+
+  mr_rarray_t ra = MR_SAVE_XDR_RA (blob_t, &blob);
+  printf ("XDR stream: %u bytes\n", (unsigned)ra.MR_SIZE);
+
+  blob_t loaded;
+  memset (&loaded, 0, sizeof (loaded));
+  if (MR_SUCCESS == MR_LOAD_XDR_RA (blob_t, &ra, &loaded))
+    printf ("loaded %u bytes, same content: %s\n", (unsigned)loaded.size,
+            memcmp (loaded.MR_OPAQUE_DATA, bytes, sizeof (bytes)) ? "no" : "yes");
+  MR_FREE_RECURSIVELY (blob_t, &loaded);
+  MR_FREE (loaded.MR_OPAQUE_DATA);
+  MR_FREE (ra.data.ptr);
+
+  MR_PRINT ("JSON: ", (blob_t, &blob, JSON));
+  return (EXIT_SUCCESS);
+}
+```
+Output:
+```
+XDR stream: 36 bytes
+loaded 5 bytes, same content: yes
+JSON: {
+  "name": "sample",
+  "mr_opaque_data": null,
+  "size": 5
+}
+```
+`MR_FREE_RECURSIVELY` does not free the block of a `void *`, so the
+loaded block is freed separately.
+
+A block of bytes pays off for types that are not aligned to 4 bytes,
+like `uint8_t`. XDR pads every element of an array to 4 bytes, so an
+array of 1000 `uint8_t` takes 4032 bytes of the stream, and the same
+bytes as opaque data take 1040 bytes. To keep the typed array for the
+other formats, declare an anonymous union of the typed pointer and
+`void * MR_OPAQUE_DATA`, and discriminate it with a boolean flag:
+
+```c
+#include <stdio.h>
+#include <string.h>
+#include <metaresc.h>
+
+TYPEDEF_STRUCT (blob_t,
+                (bool, xdr_serialization, , "selects the branch of the union"),
+                ANON_UNION (data),
+                (uint8_t *, bytes, , "array of bytes for text formats", { "size" }, "size_field_name"),
+                (void *, MR_OPAQUE_DATA, , "the same bytes as one block for XDR", { "size" }, "size_field_name"),
+                END_ANON_UNION ("xdr_serialization"),
+                (uint32_t, size),
+                );
+
+int main (void)
+{
+  uint8_t bytes[1000];
+  memset (bytes, 0x42, sizeof (bytes));
+  blob_t blob = { .bytes = bytes, .size = sizeof (bytes) };
+
+  mr_rarray_t ra = MR_SAVE_XDR_RA (blob_t, &blob);
+  printf ("XDR stream of the array of bytes: %u bytes\n", (unsigned)ra.MR_SIZE);
+  MR_FREE (ra.data.ptr);
+
+  blob.xdr_serialization = true;
+  ra = MR_SAVE_XDR_RA (blob_t, &blob);
+  printf ("XDR stream of the opaque data: %u bytes\n", (unsigned)ra.MR_SIZE);
+
+  blob_t loaded;
+  memset (&loaded, 0, sizeof (loaded));
+  if (MR_SUCCESS == MR_LOAD_XDR_RA (blob_t, &ra, &loaded))
+    printf ("loaded %u bytes, same content: %s\n", (unsigned)loaded.size,
+            memcmp (loaded.bytes, bytes, sizeof (bytes)) ? "no" : "yes");
+  MR_FREE_RECURSIVELY (blob_t, &loaded);
+  MR_FREE (loaded.MR_OPAQUE_DATA);
+  MR_FREE (ra.data.ptr);
+
+  blob.size = 3;
+  blob.xdr_serialization = false;
+  MR_PRINT ("JSON: ", (blob_t, &blob, JSON));
+  return (EXIT_SUCCESS);
+}
+```
+Output:
+```
+XDR stream of the array of bytes: 4032 bytes
+XDR stream of the opaque data: 1040 bytes
+loaded 1000 bytes, same content: yes
+JSON: {
+  "xdr_serialization": false,
+  "data": {
+    "bytes": [
+      66,
+      66,
+      66
+    ]
+  },
+  "size": 3
+}
+```
+The flag is saved with the data, so the loaded object has the branch
+that was saved. Set the flag before saving: `true` for XDR, `false`
+for the other formats.
 
 #### Function pointer declaration
 If **_suffix_** is an expression in parentheses, then this field is

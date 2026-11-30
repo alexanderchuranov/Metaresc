@@ -1472,25 +1472,6 @@ mr_get_fd_by_offset (mr_td_t * tdp, __typeof__ (((mr_fd_t*)0)->offset) offset)
 }
 
 /**
- * XDR serializes the pointer in a field MR_OPAQUE_DATA as a single block of bytes.
- * @param ptrdes descriptor of a pointer node
- * @return true if the node is a field MR_OPAQUE_DATA
- */
-bool
-mr_is_opaque_data (mr_ptrdes_t * ptrdes)
-{
-  static mr_hashed_string_t opaque_data = { .str = MR_OPAQUE_DATA_STR, };
-  mr_fd_t * fdp = ptrdes->fdp;
-
-  if ((NULL == fdp) || (NULL == fdp->name.str))
-    return (false);
-  /* names of registered fields are hashed, so most of the fields are rejected without a comparison of strings */
-  if ((0 != fdp->name.hash_value) && (fdp->name.hash_value != mr_hashed_string_get_hash (&opaque_data)))
-    return (false);
-  return (0 == strcmp (fdp->name.str, MR_OPAQUE_DATA_STR));
-}
-
-/**
  * Builds a node descriptor of the size field of a pointer or array. The size
  * field is named or located by offset in the resource of the field and is
  * searched in the closest enclosing structure.
@@ -2120,15 +2101,14 @@ mr_save_pointer (mr_save_data_t * mr_save_data)
           mr_assign_int (&dst, &src);
 	  /*
 	    if pointer discriminated by count (count_field_offset or count_field_name
-	    fields of mr_ptr_t) we need to scale MR_SIZE by element_size
+	    fields of mr_ptr_t) we need to scale MR_SIZE by element_size,
+	    void has no elements, so a count of a void pointer is a number of bytes
 	  */
-          if (src.vt_string[0] == 'c')
+          if ((src.vt_string[0] == 'c') && (MR_TYPE_VOID != ptrdes->mr_type_aux))
             ptrdes->MR_SIZE *= element_size;
         }
 
-      /* opaque data is a block of bytes of any size, other pointers hold whole elements */
-      if (mr_is_opaque_data (ptrdes) ? (0 == ptrdes->MR_SIZE) :
-          ((0 == element_size) || (ptrdes->MR_SIZE < element_size)))
+      if ((0 == element_size) || (ptrdes->MR_SIZE < element_size))
         ptrdes->flags |= MR_IS_NULL;
     }
   return (1);
@@ -2172,8 +2152,7 @@ mr_save (void * data, mr_fd_t * fdp)
         if ((MR_TYPE_POINTER == mr_save_data.ptrs.ra[i].mr_type) &&
             (MR_TYPE_VOID != mr_save_data.ptrs.ra[i].mr_type_aux) &&
             (MR_TYPE_NONE != mr_save_data.ptrs.ra[i].mr_type_aux) &&
-            !(mr_save_data.ptrs.ra[i].flags & MR_IS_NULL) &&
-            !mr_is_opaque_data (&mr_save_data.ptrs.ra[i]))
+            !(mr_save_data.ptrs.ra[i].flags & MR_IS_NULL))
           {
             nodes_added = mr_save_pointer_content (&mr_save_data, i);
             if (nodes_added == 0)

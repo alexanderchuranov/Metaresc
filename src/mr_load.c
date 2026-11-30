@@ -1408,10 +1408,10 @@ mr_validate_pointer_size (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
   if (ptrdes->flags & MR_IS_NULL)
     return (MR_SUCCESS);
   /*
-    there are no loaded data in a pointer without content,
-    but opaque data are loaded as a block of bytes without child nodes
+    there are no loaded data in a pointer without content, but XDR loads
+    opaque data of void pointers as a block of bytes without child nodes
   */
-  if (((MR_NULL_IDX == ptrdes->first_child) && !mr_is_opaque_data (ptrdes)) ||
+  if (((MR_NULL_IDX == ptrdes->first_child) && (MR_TYPE_VOID != ptrdes->mr_type_aux)) ||
       (NULL == ptrdes->data.ptr) || (NULL == *(void**)ptrdes->data.ptr))
     return (MR_SUCCESS);
 

@@ -1042,6 +1042,29 @@ xdr_load_array (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
 }
 
 /**
+ * XDR serializes a field void * MR_OPAQUE_DATA as a single block of bytes,
+ * with the size from its size field. Save has no nodes for the content of
+ * void pointers and marks them as NULL, the other formats save it as NULL.
+ * Pointers on other types in a field MR_OPAQUE_DATA are saved as usual.
+ * @param ptrdes descriptor of a pointer node
+ * @return true if the node is a field void * MR_OPAQUE_DATA
+ */
+static bool
+xdr_is_opaque_data (mr_ptrdes_t * ptrdes)
+{
+  static mr_hashed_string_t opaque_data = { .str = MR_OPAQUE_DATA_STR, };
+  mr_fd_t * fdp = ptrdes->fdp;
+
+  if ((MR_TYPE_POINTER != ptrdes->mr_type) || (MR_TYPE_VOID != ptrdes->mr_type_aux) ||
+      (NULL == fdp) || (NULL == fdp->name.str))
+    return (false);
+  /* names of registered fields are hashed, so most of the fields are rejected without a comparison of strings */
+  if ((0 != fdp->name.hash_value) && (fdp->name.hash_value != mr_hashed_string_get_hash (&opaque_data)))
+    return (false);
+  return (0 == strcmp (fdp->name.str, MR_OPAQUE_DATA_STR));
+}
+
+/**
  * Saves pointer into binary XDR stream. First go the flags of the node.
  * A reference is followed by the index of the target node. A pointer that
  * is not NULL is followed by the size of its block in bytes, and opaque
@@ -1055,23 +1078,36 @@ xdr_load_array (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
 static mr_status_t
 xdr_save_pointer (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
 {
-  if (!xdr_uint8_t (xdrs, (uint8_t*)&ptrs->ra[idx].flags))
+  mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
+  void * block = *(void**)ptrdes->data.ptr;
+  /*
+    save marks void pointers as NULL, because they have no nodes for the content,
+    but the block of opaque data is written as is with the size from its size field
+  */
+  bool opaque = !(ptrdes->flags & (MR_IS_REFERENCE | MR_IS_CONTENT_REFERENCE)) &&
+    (NULL != block) && (ptrdes->MR_SIZE > 0) && xdr_is_opaque_data (ptrdes);
+  uint8_t flags = ptrdes->flags;
+
+  if (opaque)
+    flags &= ~MR_IS_NULL;
+
+  if (!xdr_uint8_t (xdrs, &flags))
     return (MR_FAILURE);
 
-  if (ptrs->ra[idx].flags & (MR_IS_REFERENCE | MR_IS_CONTENT_REFERENCE))
+  if (flags & (MR_IS_REFERENCE | MR_IS_CONTENT_REFERENCE))
     {
-      uint32_t ref_idx = ptrs->ra[ptrs->ra[idx].first_child].idx;
+      uint32_t ref_idx = ptrs->ra[ptrdes->first_child].idx;
       return (xdr_uint32_t (xdrs, &ref_idx) ? MR_SUCCESS : MR_FAILURE);
     }
 
-  if (ptrs->ra[idx].flags & MR_IS_NULL)
+  if (flags & MR_IS_NULL)
     return (MR_SUCCESS);
 
-  if (!xdr_uint32_t (xdrs, &ptrs->ra[idx].MR_SIZE))
+  if (!xdr_uint32_t (xdrs, &ptrdes->MR_SIZE))
     return (MR_FAILURE);
-  
-  if (mr_is_opaque_data (&ptrs->ra[idx]) && (ptrs->ra[idx].MR_SIZE > 0))
-    return (xdr_opaque (xdrs, *(void**)ptrs->ra[idx].data.ptr, ptrs->ra[idx].MR_SIZE) ? MR_SUCCESS : MR_FAILURE);
+
+  if (opaque)
+    return (xdr_opaque (xdrs, block, ptrdes->MR_SIZE) ? MR_SUCCESS : MR_FAILURE);
 
   return (MR_SUCCESS);
 }
@@ -1121,7 +1157,7 @@ xdr_load_pointer (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
     return (MR_FAILURE);
 
   mr_idx_t count = 0;
-  bool opaque = mr_is_opaque_data (&ptrs->ra[idx]);
+  bool opaque = xdr_is_opaque_data (&ptrs->ra[idx]);
 
   if (!opaque)
     {
