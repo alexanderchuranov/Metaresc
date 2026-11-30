@@ -855,8 +855,10 @@ move_nodes_to_parent (mr_ra_ptrdes_t * ptrs, mr_idx_t ref_parent, mr_idx_t idx)
 }
 
 /**
- * Finds the bucket of saved nodes with a given address. A spare node
- * descriptor is used as the lookup key.
+ * Finds the bucket of saved nodes with a given address. The node of NULL
+ * pointer (MR_NULL_IDX) is never added to the index, so it is used as the
+ * lookup key. The array of nodes is not reallocated, and pointers on its
+ * elements stay valid for the callers.
  * @param mr_save_data save context
  * @param addr address to look for
  * @return pointer on the index of the first node in the bucket or NULL
@@ -864,13 +866,9 @@ move_nodes_to_parent (mr_ra_ptrdes_t * ptrs, mr_idx_t ref_parent, mr_idx_t idx)
 static mr_idx_t *
 mr_get_bucket_ptr (mr_save_data_t * mr_save_data, uintptr_t addr)
 {
-  mr_idx_t alloc_idx = mr_add_ptr_to_list (&mr_save_data->ptrs); /* allocate pointer descriptor for lookup */
-  if (alloc_idx == MR_NULL_IDX)
-    return (MR_NULL_IDX);
-
-  mr_save_data->ptrs.size -= sizeof (mr_save_data->ptrs.ra[0]);
-  mr_save_data->ptrs.ra[alloc_idx].data.uintptr = addr;
-  return ((mr_idx_t*)mr_ic_find (&mr_save_data->untyped_ptrs, (uintptr_t)alloc_idx));
+  /* mr_save sets the node of NULL pointer on exit */
+  mr_save_data->ptrs.ra[MR_NULL_IDX].data.uintptr = addr;
+  return ((mr_idx_t*)mr_ic_find (&mr_save_data->untyped_ptrs, (uintptr_t)MR_NULL_IDX));
 }
 
 /**
