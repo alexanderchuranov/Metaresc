@@ -35,9 +35,9 @@ TYPEDEF_STRUCT (negative_zero_t, float f, double d, long double ld);
       mr_rarray_t ra = MR_SAVE_ ## METHOD ## _RA (negative_zero_t, &x); \
       ck_assert_msg (ra.data.ptr != NULL, #METHOD " save failed");     \
       ck_assert_msg (MR_SUCCESS == MR_LOAD_ ## METHOD ## _RA (negative_zero_t, &ra, &y), #METHOD " load failed"); \
-      ck_assert_msg ((0 == y.f) && signbit (y.f), #METHOD " lost the sign of float zero"); \
-      ck_assert_msg ((0 == y.d) && signbit (y.d), #METHOD " lost the sign of double zero"); \
-      ck_assert_msg ((0 == y.ld) && signbit (y.ld), #METHOD " lost the sign of long double zero"); \
+      ck_assert_msg ((0 == y.f) && __builtin_signbit (y.f), #METHOD " lost the sign of float zero"); \
+      ck_assert_msg ((0 == y.d) && __builtin_signbit (y.d), #METHOD " lost the sign of double zero"); \
+      ck_assert_msg ((0 == y.ld) && __builtin_signbit (y.ld), #METHOD " lost the sign of long double zero"); \
       MR_FREE (ra.data.ptr);                                            \
     })
 
