@@ -204,8 +204,7 @@ mr_ref_idx_set_cmp (mr_ptr_t x, mr_ptr_t y, const void * context)
 mr_status_t
 mr_ref_idx_set_add (mr_ref_idx_set_t * set, mr_idx_t node)
 {
-  mr_ptr_t key = { .uintptr = node };
-  mr_ptr_t * found = mr_ic_add (&set->ic, key);
+  mr_ptr_t * found = mr_ic_add (&set->ic, (uintptr_t)node);
   if (NULL == found)
     {
       MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);
@@ -264,8 +263,7 @@ mr_ref_idx_set_find (mr_ref_idx_set_t * set, mr_idx_t ref_idx)
     return (MR_NULL_IDX);
   /* the node MR_NULL_IDX is not a node of the document: it holds the searched index for the lookup */
   set->ra[MR_NULL_IDX].idx = ref_idx;
-  mr_ptr_t * found = mr_ic_find (&set->ic, (mr_ptr_t){ .uintptr = MR_NULL_IDX });
-  set->ra[MR_NULL_IDX].idx = MR_NULL_IDX;
+  mr_ptr_t * found = mr_ic_find (&set->ic, (uintptr_t)MR_NULL_IDX);
   return (found ? found->uintptr : MR_NULL_IDX);
 }
 
