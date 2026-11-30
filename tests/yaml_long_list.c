@@ -37,16 +37,11 @@ START_TEST (long_list_size) {
   ck_assert_msg (saved != NULL, "save of a list of %d nodes failed", COUNT);
   /* about 20 bytes for a node, with indents it was 50 MB */
   ck_assert_msg (strlen (saved) < (1 << 20), "a list of %d nodes takes %zu bytes", COUNT, strlen (saved));
-
-  yaml_list_t loaded, * node;
-  int i;
-  memset (&loaded, 0, sizeof (loaded));
-  ck_assert_msg (MR_SUCCESS == MR_LOAD_YAML (yaml_list_t, saved, &loaded), "load of a list of %d nodes failed", COUNT);
-  for (i = 0, node = &loaded; (i < COUNT) && (node != NULL); ++i, node = node->next)
-    ck_assert_msg (i == node->value, "node %d has value %d", i, node->value);
-  ck_assert_msg ((COUNT == i) && (NULL == node), "loaded list has a wrong length");
-
-  MR_FREE_RECURSIVELY (yaml_list_t, &loaded);
+  /*
+    The list is not loaded back: newer versions of libyaml reject documents
+    nested deeper than 1000 levels, and every node adds two levels. The
+    short list is deep enough to round-trip through the flow style.
+  */
   MR_FREE (saved);
   MR_FREE (nodes);
 } END_TEST
