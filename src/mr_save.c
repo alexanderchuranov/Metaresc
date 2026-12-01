@@ -70,11 +70,11 @@ mr_union_discriminator_by_char_array (mr_td_t * tdp, char * name, size_t size)
   if ((0 == size) || (memchr (name, 0, size) != NULL))
     return (mr_union_discriminator_by_name (tdp, name));
 
-  char * terminated = mr_strndup (name, size);
-  mr_fd_t * fdp = mr_union_discriminator_by_name (tdp, terminated);
-  if (terminated != NULL)
-    MR_FREE (terminated);
-  return (fdp);
+  /* size is the size of the char array type, so the copy is bounded by the type */
+  char terminated[size + 1];
+  memcpy (terminated, name, size);
+  terminated[size] = 0;
+  return (mr_union_discriminator_by_name (tdp, terminated));
 }
 
 /**
