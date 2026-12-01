@@ -203,27 +203,58 @@ mr_get_enum (char * str, mr_intmax_t * data)
     ++str;
 
   /*
-    The name comes from the document, so it is copied to the heap, not to the
-    stack. A bound of the length cached from the registered names was shared by
-    the threads and missed names of types that were registered later.
+    The name comes from the document, and a name longer than any registered
+    one is unknown. mr_conf_init sets the length on registration of types and
+    publishes it to the threads, so the buffer on the stack is bounded.
+    The length starts with the length of the literal false, the literals true
+    and false are not registered names.
   */
-  char * name_ = mr_strndup (name, str - name);
-  if (NULL == name_)
-    {
-      MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);
-      return (NULL);
-    }
+  size_t length = str - name;
+  char name_[mr_conf.enum_max_length + 1];
 
-  /* an unknown name is an error as an unknown field, not a zero */
-  if ((0 != strcmp (name_, "true")) && (0 != strcmp (name_, "false")) && (NULL == mr_get_enum_by_name (name_)))
+  if (length > mr_conf.enum_max_length)
     {
+      /* the message shows a prefix of the name */
+      memcpy (name_, name, mr_conf.enum_max_length);
+      name_[mr_conf.enum_max_length] = 0;
       MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNKNOWN_ENUM, name_);
-      MR_FREE (name_);
       return (NULL);
     }
 
-  *data = mr_get_enum_value_by_name (name_);
-  MR_FREE (name_);
+  memcpy (name_, name, length);
+  name_[length] = 0;
+
+  mr_ed_t * edp = mr_get_enum_by_name (name_);
+  if (NULL != edp)
+    switch (edp->mr_type)
+      {
+      case MR_TYPE_INT8:
+      case MR_TYPE_INT16:
+      case MR_TYPE_INT32:
+      case MR_TYPE_INT64:
+        *data = edp->value._signed;
+        break;
+      case MR_TYPE_UINT8:
+      case MR_TYPE_UINT16:
+      case MR_TYPE_UINT32:
+      case MR_TYPE_UINT64:
+        *data = edp->value._unsigned;
+        break;
+      default:
+        *data = 0;
+        break;
+      }
+  else if (0 == strcmp (name_, "false"))
+    *data = false;
+  else if (0 == strcmp (name_, "true"))
+    *data = true;
+  else
+    {
+      /* an unknown name is an error as an unknown field, not a zero */
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNKNOWN_ENUM, name_);
+      return (NULL);
+    }
+
   return (str);
 }
 
@@ -585,17 +616,39 @@ mr_value_cast (mr_value_type_t value_type, mr_value_t * mr_value)
         if (NULL == mr_value->vt_substr.str)
           return (MR_FAILURE);
 
-        int length = MR_MIN (mr_value->vt_substr.length, sizeof ("-1.1e1111 + -1.1e1111 I") + 2 * MR_LDBL_DIG);
-        char buf[length + sizeof (char)];
-        memcpy (buf, mr_value->vt_substr.str, length);
-        buf[length] = 0;
+        /*
+          A number or a name of an enum is copied to a buffer on the stack.
+          Longer values, a bitmask of several names or a number with many
+          digits, come from the document and are copied to the heap.
+        */
+        size_t length = mr_value->vt_substr.length;
+        size_t stack_length = MR_MAX (sizeof ("-1.1e1111 + -1.1e1111 I") + 2 * MR_LDBL_DIG, mr_conf.enum_max_length);
+        char stack_buf[MR_MIN (length, stack_length) + sizeof (char)];
+        char * buf = stack_buf;
+
+        if (length > stack_length)
+          {
+            buf = mr_strndup (mr_value->vt_substr.str, length);
+            if (NULL == buf)
+              {
+                MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);
+                return (MR_FAILURE);
+              }
+          }
+        else
+          {
+            memcpy (buf, mr_value->vt_substr.str, length);
+            buf[length] = 0;
+          }
 
         char * tail = mr_load_var (&result, buf);
-        if ((NULL == tail) || *tail)
-          {
-            MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNEXPECTED_DATA_AT_THE_END, buf);
-            return (MR_FAILURE);
-          }
+        bool parsed = (NULL != tail) && (0 == *tail);
+        if (!parsed)
+          MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNEXPECTED_DATA_AT_THE_END, buf);
+        if (buf != stack_buf)
+          MR_FREE (buf);
+        if (!parsed)
+          return (MR_FAILURE);
         *mr_value = result;
         break;
       }

@@ -599,10 +599,45 @@ START_TEST (load_unknown_enum_name) {
 #endif /* HAVE_LIBYAML */
 } END_TEST
 
+/*
+  The name of an enum is copied to a buffer on the stack, bounded by the
+  longest registered name. A value of text is copied to the stack up to the
+  length of a number or of the longest name, longer values go to the heap.
+*/
+TYPEDEF_ENUM (lv_long_t, (LV_A_VERY_LONG_NAME_OF_AN_ENUM_VALUE_THAT_IS_LONGER_THAN_THE_NAMES_OF_THE_LIBRARY, = 3));
+TYPEDEF_STRUCT (lv_long_enum_t, (lv_long_t, value), (int32_t, number), (lv_mask_t, mask));
+
+START_TEST (load_long_enum_name) {
+  ASSERT_TEXT_LOAD_STATUS (CINIT, lv_long_enum_t, MR_SUCCESS, "{ .value = LV_A_VERY_LONG_NAME_OF_AN_ENUM_VALUE_THAT_IS_LONGER_THAN_THE_NAMES_OF_THE_LIBRARY, .number = LV_A_VERY_LONG_NAME_OF_AN_ENUM_VALUE_THAT_IS_LONGER_THAN_THE_NAMES_OF_THE_LIBRARY }");
+  ASSERT_TEXT_LOAD_STATUS (CINIT, lv_long_enum_t, MR_FAILURE, "{ .number = LV_A_VERY_LONG_NAME_OF_AN_ENUM_VALUE_THAT_IS_LONGER_THAN_THE_NAMES_OF_THE_LIBRARY_ }");
+  ASSERT_TEXT_LOAD_STATUS (CINIT, lv_long_enum_t, MR_SUCCESS, "{ .number = true }");
+  ASSERT_TEXT_LOAD_STATUS (CINIT, lv_long_enum_t, MR_SUCCESS, "{ .number = false }");
+  ASSERT_TEXT_LOAD_STATUS (JSON, lv_long_enum_t, MR_SUCCESS, "{ \"value\" : \"LV_A_VERY_LONG_NAME_OF_AN_ENUM_VALUE_THAT_IS_LONGER_THAN_THE_NAMES_OF_THE_LIBRARY\", \"number\" : \"LV_A_VERY_LONG_NAME_OF_AN_ENUM_VALUE_THAT_IS_LONGER_THAN_THE_NAMES_OF_THE_LIBRARY\" }");
+  ASSERT_TEXT_LOAD_STATUS (JSON, lv_long_enum_t, MR_FAILURE, "{ \"value\" : \"LV_A_VERY_LONG_NAME_OF_AN_ENUM_VALUE_THAT_IS_LONGER_THAN_THE_NAMES_OF_THE_LIBRARY_\" }");
+  ASSERT_TEXT_LOAD_STATUS (XML1, lv_long_enum_t, MR_SUCCESS,
+                           "<?xml version=\"1.0\"?><lv_long_enum_t><value>LV_A_VERY_LONG_NAME_OF_AN_ENUM_VALUE_THAT_IS_LONGER_THAN_THE_NAMES_OF_THE_LIBRARY</value></lv_long_enum_t>");
+  /* values longer than a name or a number */
+  ASSERT_TEXT_LOAD_STATUS (JSON, lv_long_enum_t, MR_SUCCESS,
+                           "{ \"mask\" : \"LV_M1 | LV_M2 | LV_M1 | LV_M2 | LV_M1 | LV_M2 | LV_M1 | LV_M2 | LV_M1 | LV_M2 | LV_M1 | LV_M2 | LV_M1 | LV_M2\" }");
+  ASSERT_TEXT_LOAD_STATUS (JSON, lv_long_enum_t, MR_SUCCESS,
+                           "{ \"number\" : \"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007\" }");
+
+  /* a name much longer than any registered one */
+  char unknown[1 << 16];
+  strcpy (unknown, "{ .number = ");
+  size_t prefix = strlen (unknown);
+  memset (&unknown[prefix], 'X', sizeof (unknown) - prefix - sizeof (" }"));
+  strcpy (&unknown[sizeof (unknown) - sizeof (" }")], " }");
+  lv_long_enum_t x;
+  memset (&x, 0, sizeof (x));
+  ck_assert_msg (MR_FAILURE == MR_LOAD_CINIT (lv_long_enum_t, unknown, &x), "a name of %zu characters was loaded", sizeof (unknown));
+} END_TEST
+
 MAIN_TEST_SUITE ((cinit_load_reference_index_is_not_node_index, "size of a reference is checked against the node it resolves to"),
                  (load_duplicate_reference_index, "two nodes with the same reference index are rejected"),
                  (ref_idx_set_save, "the set of reference indexes is serializable"),
                  (load_unknown_enum_name, "an unknown enum name is rejected"),
+                 (load_long_enum_name, "enum names are bounded by the longest registered name"),
                  (load_big_reference_index, "a large reference index does not allocate memory in proportion to it"),
                  (load_int_literal_out_of_range, "integers out of the range of the literal or of the field are rejected"),
                  (load_reference_index_out_of_range, "reference indexes out of 32 bits and double references are rejected"),

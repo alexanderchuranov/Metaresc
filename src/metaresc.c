@@ -63,6 +63,7 @@ mr_conf_t mr_conf = {
   .cache_func_resolve = true,
   .type_by_name.ic_type = MR_IC_UNINITIALIZED,
   .enum_by_name.ic_type = MR_IC_UNINITIALIZED,
+  .enum_max_length = sizeof ("false"), /**< the literals true and false are parsed as enum names */
   .field_by_name.ic_type = MR_IC_UNINITIALIZED,
   .field_by_name_and_type.ic_type = MR_IC_UNINITIALIZED,
   .output_format = { [0 ... MR_TYPE_LAST - 1] = NULL, },
@@ -1285,49 +1286,6 @@ mr_get_enum_value (mr_td_t * tdp, void * data)
 }
 
 /**
- * Gets enum value as integer
- * @param ptrdes descriptor of the saved field
- * @return enum value
- */
-mr_intmax_t
-mr_get_enum_value_by_name (char * name)
-{
-  if (0 == strcmp ("false", name))
-    return (false);
-  else if (0 == strcmp ("true", name))
-    return (true);
-
-  mr_ed_t * edp = mr_get_enum_by_name (name);
-
-  if (NULL == edp)
-    {
-      MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNKNOWN_ENUM, name);
-      return (0);
-    }
-
-  switch (edp->mr_type)
-    {
-    case MR_TYPE_INT8:
-    case MR_TYPE_INT16:
-    case MR_TYPE_INT32:
-    case MR_TYPE_INT64:
-      return (edp->value._signed);
-      break;
-
-    case MR_TYPE_UINT8:
-    case MR_TYPE_UINT16:
-    case MR_TYPE_UINT32:
-    case MR_TYPE_UINT64:
-      return (edp->value._unsigned);
-      break;
-
-    default:
-      break;
-    }
-  return (0);
-}
-
-/**
  * calculate a hash value for mr_fd_t
  * @param x pointer on mr_fd_t
  * @param context pointer on a context
@@ -1441,6 +1399,11 @@ mr_init_enum (mr_td_t * tdp)
       if ((value._unsigned & (value._unsigned - 1)) != 0)
         tdp->param.enum_param.is_bitmask = false;
       
+      /* the loaders copy names of enums to buffers on the stack of this length */
+      size_t length = strlen (tdp->param.enum_param.enums[i]->name.str);
+      if (mr_conf.enum_max_length < length)
+        mr_conf.enum_max_length = length;
+
       /* adding to global lookup table by enum literal names */
       mr_ptr_t * result = mr_ic_add (&mr_conf.enum_by_name, tdp->param.enum_param.enums[i]);
       if (NULL == result)

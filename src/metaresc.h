@@ -1560,7 +1560,6 @@ extern mr_hash_value_t mr_hash_struct (mr_ptrdes_t * ptrs);
 extern int mr_cmp_structs (mr_ptrdes_t * x, mr_ptrdes_t * y);
 extern mr_fd_t * mr_get_fd_by_name (mr_td_t * tdp, char * name);
 extern mr_enum_value_t mr_get_enum_value (mr_td_t * tdp, void * data);
-extern mr_intmax_t mr_get_enum_value_by_name (char * name);
 extern mr_ed_t * mr_get_enum_by_value (mr_td_t * tdp, mr_enum_value_t value);
 extern mr_ed_t * mr_get_enum_by_name (char * name);
 extern mr_status_t mr_load_bitfield_value (mr_ptrdes_t * ptrdes, mr_uintmax_t * value);
