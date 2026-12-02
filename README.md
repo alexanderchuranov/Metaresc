@@ -45,6 +45,10 @@ of structures, generic sorting.
       - [Text metadata and resource information](#text-metadata-and-resource-information)
       - [NULL-terminated strings vs character arrays](#null-terminated-strings-vs-character-arrays)
       - [Pointers on character array types](#pointers-on-character-array-types)
+      - [Intersecting pointers](#intersecting-pointers)
+        - [How pointers are resolved at save](#how-pointers-are-resolved-at-save)
+        - [Validation of pointer sizes at load](#validation-of-pointer-sizes-at-load)
+        - [Workaround: VOID size fields](#workaround-void-size-fields)
     - [Union type declaration](#union-type-declaration)
     - [Enumeration type declaration](#enumeration-type-declaration)
     - [Function pointer type declaration](#function-pointer-type-declaration)
@@ -1616,6 +1620,184 @@ because `code_t` has no descriptor.
 Every compilation unit that includes the header gets its own copy of
 the descriptor, and only the first one is registered.
 
+#### Intersecting pointers
+Pointers may refer to overlapping ranges of the same memory: slices of
+one buffer, sliding windows, a pointer into the middle of an array that
+another pointer owns. The serialization graph has to keep a single copy
+of every element, so Metaresc resolves the intersections at save time and
+restores them at load time.
+
+##### How pointers are resolved at save
+
+Every saved node is indexed by its address. Before the elements of a
+pointer are saved, each of them is looked up in this index, and a node
+with the same address and the same type (and the same union
+discriminators) that was saved earlier is a match. The first element
+of the pointer decides how the pointer is resolved:
+
+- **Inside.** The earlier block, counted from the matched element to its
+  end, is not shorter than the new pointer. The new pointer is saved as a
+  reference to the matched node and no element is saved twice.
+- **Extension.** The matched element belongs to an earlier pointer, but
+  the new pointer goes beyond the end of its block. The earlier pointer
+  is extended with the missing elements and the new pointer becomes a
+  reference into it.
+- **Merger.** The new pointer starts before an earlier pointer and
+  reaches its first element while its own elements are being saved. The
+  earlier pointer becomes a reference to its former first element and the
+  new pointer owns the whole range.
+- **Object saved after the pointer.** A pointer field that is saved before
+  the object it points to (`.p = &x` for a field `x` that follows `p`
+  in the same structure) becomes a reference, and the object stays in its
+  place in the structure.
+
+Other overlaps are not folded: the matched node must be the first element
+of the earlier pointer. Strings are resolved in the same way, a repeated
+string becomes a reference to the first one.
+
+In a merger one of the two blocks has to change its parent. If the part
+of the new pointer saved so far is not shorter than the earlier block, the
+elements of the earlier block are re-parented to the new pointer.
+Otherwise `merge_pointers_content` is used, and the diagram in its comment
+shows that the swap of the two pointer nodes in the graph leaves the
+nodes of the larger block untouched: the new pointer takes the slot of
+the earlier one, the elements of the smaller block are re-parented to it
+and linked in front of the larger block with a single `next` assignment,
+and the earlier pointer in the slot of the new one becomes a reference to
+its former first element. Either way only the smaller block is touched.
+
+The size of the pointer in the document is not changed by the resolution:
+`.head_count` of the example below stays 4 although the block of `head` has
+grown to 6 elements.
+
+##### Validation of pointer sizes at load
+
+The loaded object is traversed later by save, copy and free, which trust the
+size fields. So the loader checks every pointer after the document is
+parsed:
+
+- a pointer that owns a block must have a size or count field equal
+  to the number of loaded elements. Otherwise the load fails with
+  "Size field declares ... bytes, but loaded data has ... bytes";
+- a pointer that is a reference must fit into the block it refers
+  to, measured from the referenced element to the end of the block;
+- a pointer without a size field owns exactly one element.
+
+After the extension or the merger the block holds more elements than the
+size field declares, so a document saved from such pointers is rejected.
+The example loads the same document with serializable and with `VOID`
+size fields:
+
+```c
+#include <metaresc.h>
+
+TYPEDEF_STRUCT (window_t,
+		(int *, head),
+		(size_t, head_count),
+		(int *, tail),
+		(size_t, tail_count),
+		);
+
+TYPEDEF_STRUCT (void_window_t,
+		(int *, head),
+		VOID (size_t, head_count),
+		(int *, tail),
+		VOID (size_t, tail_count),
+		);
+
+int main (int argc, char * argv[])
+{
+  int data[] = { 0, 1, 2, 3, 4, 5 };
+  window_t window = { .head = &data[0], .head_count = 4, .tail = &data[2], .tail_count = 4, };
+  void_window_t void_window = { .head = &data[0], .head_count = 4, .tail = &data[2], .tail_count = 4, };
+
+  MR_PRINT ("window = ", (window_t, &window));
+  char * json = MR_SAVE_JSON (window_t, &window);
+  MR_PRINT ("json = ", json);
+
+  window_t loaded;
+  mr_status_t status = MR_LOAD_JSON (window_t, json, &loaded);
+  MR_PRINT ("load with size fields: ", (mr_status_t, &status));
+  MR_FREE (json);
+
+  json = MR_SAVE_JSON (void_window_t, &void_window);
+  void_window_t void_loaded;
+  status = MR_LOAD_JSON (void_window_t, json, &void_loaded);
+  MR_PRINT ("load with VOID size fields: ", (mr_status_t, &status));
+  if (MR_SUCCESS == status)
+    {
+      MR_PRINT ("head_count = ", void_loaded.head_count, "\n");
+      MR_PRINT ("tail_count = ", void_loaded.tail_count, "\n");
+      MR_PRINT ("tail - head = ", (int)(void_loaded.tail - void_loaded.head), "\n");
+      MR_FREE_RECURSIVELY (void_window_t, &void_loaded);
+    }
+  MR_FREE (json);
+  return (EXIT_SUCCESS);
+}
+```
+
+Output:
+```
+window = {
+  .head = (int32_t[]){
+    0,
+    1,
+    /* ref_idx = 5 */ 2,
+    3,
+    4,
+    5
+  },
+  .head_count = 4,
+  .tail = /* ref = 5 */ NULL,
+  .tail_count = 4
+}
+json = {
+  "head": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "head_count": 4,
+  "tail": 5,
+  "tail_count": 4
+}
+load with size fields: MR_FAILURE
+load with VOID size fields: MR_SUCCESS
+head_count = 6
+tail_count = 0
+tail - head = 2
+```
+
+The load with the size fields fails because the loader finds 6 elements
+for `head` and `head_count` is 4 (the message goes to the log). The
+pointer `tail` is saved as a reference to node `5` of the graph.
+
+##### Workaround: VOID size fields
+
+A size or count field declared with `VOID` is not saved, so the document
+cannot disagree with the data. The loader does not compare it, but sets it
+from the loaded data: the number of bytes for a size field and the number
+of elements for a count field. Save still reads the field to learn the
+size of the pointer, so the application keeps it up to date before saving.
+
+Please note that:
+
+- the field is set only for a pointer that owns a block, `head_count`
+  becomes 6. A pointer that is a reference (`tail`) does not get its
+  size back, `tail_count` stays 0, and the application must recompute it
+  (here as `head_count - (tail - head)`);
+- a `VOID` size field of a reference pointer is not compared with the
+  referenced block either, so nothing checks that the application
+  recomputes it correctly;
+- for a type that can not be changed make the fields void at run time
+  with `mr_type_void_fields ("window_t", "head_count", "tail_count")`
+  (see [How to make certain field in type non-serializable](#how-to-make-certain-field-in-type-non-serializable));
+- if the pointers never extend each other, keep serializable size fields:
+  they are validated, and they make a document self-describing.
+
 ### Union type declaration
 Union declaration is matching structure type declaration on 100%. Use
 macro `TYPEDEF_UNION` for union type declaration. Everything that
@@ -1983,7 +2165,68 @@ cmp (a, c) = 0
 ### Memory allocation
 
 ### How to make certain field in type non-serializable
-`mr_type_void_fields`
+```c
+mr_type_void_fields (type_name, field_name, ...);
+```
+
+`mr_type_void_fields` marks fields of an already registered type as
+`VOID` at run time, as if they were declared with the keyword `VOID`
+(see [Non-serializable fields](#non-serializable-fields)). It is meant
+for types that can not be edited: types of other libraries, types
+imported from DWARF or with `MR_ADD_TYPES()`.
+
+- The first argument is the name of the type. The type must be
+  registered, i.e. declared with the Metaresc macros or imported.
+- The rest of the arguments are the names of the fields that should
+  be marked as `VOID`. At least one field name is required; a call with
+  the type name only does not compile. All arguments must be string
+  literals, this is checked at compile time.
+- An unknown type or an unknown field is reported with the log level
+  `MR_LL_WARN` and skipped, the other fields of the list are still
+  processed. A field that is already `VOID` is left as is.
+- The change is global for the process: it modifies the descriptor of the
+  type, so serialization skips the field from the moment of the call. Call it before the type is used and
+  not from concurrent threads.
+- The data of the field is still in the object and the library still can
+  read it. This is what makes a `VOID` size or count field of a pointer
+  work (see [Workaround: VOID size fields](#workaround-void-size-fields)).
+
+Example:
+
+```c
+#include <metaresc.h>
+
+TYPEDEF_STRUCT (account_t,
+		(char *, name),
+		(int, balance),
+		(int, session),
+		);
+
+int main (int argc, char * argv[])
+{
+  account_t account = { .name = "alice", .balance = 10, .session = 42, };
+  MR_PRINT ("before = ", (account_t, &account));
+
+  mr_type_void_fields ("account_t", "session", "no_such_field");
+  MR_PRINT ("after = ", (account_t, &account));
+
+  mr_type_void_fields ("no_such_type", "session");
+  return (EXIT_SUCCESS);
+}
+```
+
+Output:
+```
+before = {
+  .name = "alice",
+  .balance = 10,
+  .session = 42
+}
+after = {
+  .name = "alice",
+  .balance = 10
+}
+```
 
 ### Formatted output to a resizable array
 `mr_ra_printf`
