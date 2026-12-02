@@ -156,12 +156,13 @@ $ make -j 4 check
 
 ### Windows
 
-Download and install msys2 from https://www.msys2.org/
+Download and install msys2 from https://www.msys2.org/ and run the
+following commands in the "MSYS2 UCRT64" shell.
 
 Install external dependencies:
 
 ```console
-# pacman --noconfirm -S --needed --overwrite "*" base-devel git autoconf automake libtool pkg-config flex bison libyaml-devel mingw-w64-x86_64-check mingw-w64-x86_64-toolchain
+# pacman --noconfirm -S --needed --overwrite "*" base-devel git autoconf automake libtool pkg-config flex bison mingw-w64-ucrt-x86_64-libyaml mingw-w64-ucrt-x86_64-check mingw-w64-ucrt-x86_64-toolchain
 ```
 
 Checkout and build Metaresc:
