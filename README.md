@@ -49,6 +49,10 @@ of structures, generic sorting.
     - [Enumeration type declaration](#enumeration-type-declaration)
     - [Function pointer type declaration](#function-pointer-type-declaration)
     - [Metadata and resources definition for types](#metadata-and-resources-definition-for-types)
+  - [Build time and binary size](#build-time-and-binary-size)
+    - [Measurements](#measurements)
+    - [Overview](#overview)
+    - [Recommendation](#recommendation)
   - [Extra features](#extra-features)
     - [Deep copy](#deep-copy)
     - [Recursive memory deallocation](#recursive-memory-deallocation)
@@ -1671,6 +1675,81 @@ for introspection at run time. The structure of this metadata is
 identical to metadata of struct/union fields.
 
 All arguments for `ATTRIBUTES` are positional and optional.
+
+## Build time and binary size
+
+Every compilation unit that includes a header with `TYPEDEF_*`
+declarations generates a type descriptor for each of these types, so
+the cost of Metaresc is paid per unit and per type. The directory
+`huge_enterprise_app` measures it: `test.sh` generates N headers, each
+with one structure of three fields, N sources that include their own
+header and `main.c` that includes all N headers. It builds the
+application in two variants and reports build time, size of the binary
+and start time:
+
+- *simple* is the default mode, every unit generates descriptors;
+- *optimized* is built with `-DMR_MODE=PROTO`, every unit gets the
+  plain C declaration of the types and no descriptors.
+
+### Measurements
+
+The numbers come from one pass of `test.sh` on master (0acb66f),
+gcc, no optimization of the application, in an aarch64 Linux
+container with 10 CPUs and 8 GiB of memory. The library itself was
+built with `-O2`. The builds ran with `make -j2`: with the script's
+own `-j` equal to the number of CPUs the compiler was killed for lack
+of memory. The application starts in 0.00 s in every case, so only
+build time and size are shown. The run is a single pass, not an
+average, so differences of a few percent are noise.
+
+| Files | Simple build, s | Simple size, KiB | Optimized build, s | Optimized size, KiB |
+|------:|----------------:|-----------------:|-------------------:|--------------------:|
+|     1 |            1.30 |            809.9 |               0.99 |                68.8 |
+|     2 |            1.91 |            814.3 |               1.77 |                68.9 |
+|     4 |            3.33 |            829.4 |               5.24 |                69.1 |
+|     8 |            7.03 |            948.9 |               5.34 |                69.6 |
+|    16 |           12.96 |           1224.1 |              10.10 |                70.5 |
+|    32 |           38.64 |           2431.8 |              19.97 |                72.3 |
+|    64 |          141.93 |           7159.9 |              53.61 |                75.9 |
+|   128 |          484.18 |          25804.0 |             186.19 |                83.2 |
+|   256 |          failed |                - |             670.97 |                97.7 |
+
+The simple build of 256 files failed: the compiler was killed for lack
+of memory while compiling `main.c`, the unit that includes all 256
+headers.
+
+### Overview
+
+- Binary size grows faster than the number of types in the simple
+  build: 7 MiB for 64 files and 25 MiB for 128. Every unit carries
+  descriptors for all types it includes, and `main.c` includes all of
+  them. In the optimized build the binary grows by about 0.1 KiB per
+  file.
+- Build time also grows faster than the number of files in both
+  variants (about 3.4 times per doubling of the number of files above
+  32 in the simple build and about 3.6 times in the optimized one),
+  because of the unit that includes every header. The optimized build
+  is 2.6 times faster than the simple one for 64 and 128 files.
+- A single unit that sees hundreds of types needs gigabytes of memory
+  for the compiler in the default mode.
+
+### Recommendation
+
+- Include only the headers a unit uses. A header that includes every
+  type of the project is the worst case for both compile time and
+  memory.
+- Compile units that only use the declarations of the types, and do
+  not need serialization or introspection, with `MR_MODE` defined as
+  `PROTO`. The type descriptors of a type are registered by the units
+  that are compiled in the default mode, so at least one linked unit
+  that includes the type's header must be compiled this way for the
+  type to be serializable.
+- Do not run `make` with a job for every CPU on a project with huge
+  generated units; limit the number of jobs by the memory of the
+  machine (`-j2` for 8 GiB in this benchmark).
+- Run `huge_enterprise_app/test.sh` on your own hardware before
+  deciding. It needs Linux (`/proc/cpuinfo`, `stat --format`), bash,
+  `bc`, GNU `time`, and `libmetaresc.a` built in `src/.libs`.
 
 ## Extra features
 
