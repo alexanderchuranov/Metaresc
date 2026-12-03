@@ -47,6 +47,7 @@ of structures, generic sorting.
       - [Pointers on character array types](#pointers-on-character-array-types)
       - [Intersecting pointers](#intersecting-pointers)
         - [How pointers are resolved at save](#how-pointers-are-resolved-at-save)
+        - [Same pointer, different union branches](#same-pointer-different-union-branches)
         - [Validation of pointer sizes at load](#validation-of-pointer-sizes-at-load)
         - [Workaround: VOID size fields](#workaround-void-size-fields)
     - [Union type declaration](#union-type-declaration)
@@ -1669,6 +1670,109 @@ its former first element. Either way only the smaller block is touched.
 The size of the pointer in the document is not changed by the resolution:
 `.head_count` of the example below stays 4 although the block of `head` has
 grown to 6 elements.
+
+##### Same pointer, different union branches
+
+A pointer is matched with an earlier saved node only if the unions inside
+it resolve to the same branches. The discriminator of a union may be
+located higher in the hierarchy than the union (see [Union
+declaration](#union-declaration)), so the same structure at the same
+address can mean different things depending on the path that leads to it.
+Then it is saved once for each distinct resolution.
+
+In the example below the union `number` in `cell_t` is resolved by the
+field `kind` of the `view_t` that points to the cell. Three views point
+to one cell. The first two read it as a float, the third one as an
+integer.
+
+```c
+#include <metaresc.h>
+
+TYPEDEF_UNION (number_t,
+	       (int32_t, as_int),
+	       (float, as_float),
+	       );
+
+TYPEDEF_STRUCT (cell_t,
+		(number_t, number, , "kind"),
+		);
+
+TYPEDEF_STRUCT (view_t,
+		(char *, kind),
+		(cell_t *, cell),
+		);
+
+TYPEDEF_STRUCT (views_t,
+		(view_t, first),
+		(view_t, second),
+		(view_t, third),
+		);
+
+int main (int argc, char * argv[])
+{
+  cell_t cell = { .number.as_float = 1 };
+  views_t views = {
+    .first = { "as_float", &cell },
+    .second = { "as_float", &cell },
+    .third = { "as_int", &cell },
+  };
+
+  MR_PRINT ("views = ", (views_t, &views));
+
+  char * json = MR_SAVE_JSON (views_t, &views);
+  views_t loaded;
+  if (MR_SUCCESS == MR_LOAD_JSON (views_t, json, &loaded))
+    {
+      MR_PRINT ("first and second share the cell: ", (int)(loaded.first.cell == loaded.second.cell), "\n");
+      MR_PRINT ("first and third share the cell: ", (int)(loaded.first.cell == loaded.third.cell), "\n");
+      MR_FREE_RECURSIVELY (views_t, &loaded);
+    }
+  MR_FREE (json);
+  return (EXIT_SUCCESS);
+}
+```
+
+Output:
+```
+views = {
+  .first = {
+    .kind = /* ref_idx = 3 */ "as_float",
+    .cell = (cell_t[]){
+      /* ref_idx = 5 */ {
+        .number = {
+          .as_float = 1
+        }
+      }
+    }
+  },
+  .second = {
+    .kind = /* ref_content = 3 */ NULL,
+    .cell = /* ref = 5 */ NULL
+  },
+  .third = {
+    .kind = "as_int",
+    .cell = (cell_t[]){
+      {
+        .number = {
+          .as_int = 1065353216
+        }
+      }
+    }
+  }
+}
+first and second share the cell: 1
+first and third share the cell: 0
+```
+
+- `second.cell` is resolved to the same branch as `first.cell`, so it is
+  a reference to node `5` and no data is saved twice (`kind` of the
+  second view is also a reference to the equal string literal);
+- `third.cell` has the same address and type, but its union resolves to
+  `as_int` in this context, so the cell is saved again with the other
+  branch: `1065353216` is the bit pattern of the float `1`;
+- the loaded object keeps this structure: `first` and `second` share one
+  cell, and `third` gets its own copy. A change of one cell after the load
+  does not change the other.
 
 ##### Validation of pointer sizes at load
 
