@@ -42,11 +42,12 @@ add_missed_crossrefs (mr_ra_ptrdes_t * ptrs)
 /**
  * Adds a node for a YAML scalar, sequence or mapping. Aliases are parsed
  * into references or the NULL marker, anchors into reference indexes, the
- * value is stored as a string.
+ * value is stored as a string. The node takes over the buffer that libyaml
+ * allocated for the value, it is released with the values of the nodes.
  * @param ptrs array with descriptors of loaded data
  * @param parent index of the parent node, set to the new node if it opens a collection
  * @param name_fd field descriptor of the key or NULL
- * @param value scalar value or NULL
+ * @param value scalar value of the event or NULL, reset to NULL when the node takes it over
  * @param anchor anchor of the node or NULL
  * @param alias alias of the node or NULL
  * @param unnamed true for elements of sequences
@@ -76,7 +77,7 @@ yaml_parse_anchor (char * text, char * prefix, mr_idx_t * idx)
 }
 
 static mr_status_t
-yaml_add_node (mr_ra_ptrdes_t * ptrs, mr_idx_t * parent, mr_fd_t * name_fd, char * value, char * anchor, char * alias, bool unnamed)
+yaml_add_node (mr_ra_ptrdes_t * ptrs, mr_idx_t * parent, mr_fd_t * name_fd, yaml_char_t ** value, char * anchor, char * alias, bool unnamed)
 {
   mr_idx_t prop_value = 0;
   mr_idx_t idx = mr_add_ptr_to_list (ptrs);
@@ -90,10 +91,9 @@ yaml_add_node (mr_ra_ptrdes_t * ptrs, mr_idx_t * parent, mr_fd_t * name_fd, char
   
   if (value)
     {
-      ptrs->ra[idx].value_type = MR_VT_STRING;
-      ptrs->ra[idx].vt_string = mr_strdup (value);
-      if (NULL == ptrs->ra[idx].vt_string)
-        return (MR_FAILURE);
+      ptrs->ra[idx].value_type = MR_VT_EXTERNAL_STRING;
+      ptrs->ra[idx].vt_string = (char*)*value;
+      *value = NULL; /* yaml_event_delete must not free the buffer */
     }
 
   if (alias)
@@ -188,7 +188,7 @@ mr_yaml_load (char * str, mr_ra_ptrdes_t * ptrs)
                     switch (event.type)
                       {
                       case YAML_SCALAR_EVENT:
-                        status = yaml_add_node (ptrs, &parent, name_fdp, (char*)event.data.scalar.value, (char*)event.data.scalar.anchor, NULL, false);
+                        status = yaml_add_node (ptrs, &parent, name_fdp, &event.data.scalar.value, (char*)event.data.scalar.anchor, NULL, false);
                         break;
                       case YAML_MAPPING_START_EVENT:
                         status = yaml_add_node (ptrs, &parent, name_fdp, NULL, (char*)event.data.scalar.anchor, NULL, false);
@@ -206,7 +206,7 @@ mr_yaml_load (char * str, mr_ra_ptrdes_t * ptrs)
                     break;
                   }
 
-              status = yaml_add_node (ptrs, &parent, NULL, (char*)event.data.scalar.value, (char*)event.data.scalar.anchor, NULL, true);
+              status = yaml_add_node (ptrs, &parent, NULL, &event.data.scalar.value, (char*)event.data.scalar.anchor, NULL, true);
               break;
 
             case YAML_ALIAS_EVENT:

@@ -46,5 +46,54 @@ START_TEST (long_list_size) {
   MR_FREE (nodes);
 } END_TEST
 
+TYPEDEF_ENUM (yaml_color_t, YAML_RED, YAML_BLUE);
+TYPEDEF_STRUCT (yaml_scalars_t,
+                (int32_t, i),
+                (double, d),
+                (bool, b),
+                (char, c),
+                (yaml_color_t, color),
+                (char, tag, [8]),
+                (char *, str));
+
+static long node_allocations = 0;
+static void * (*saved_calloc) (const char *, const char *, int, size_t, size_t);
+
+static void *
+counting_calloc (const char * filename, const char * function, int line, size_t count, size_t size)
+{
+  /* scalar values are not copied while the nodes are built */
+  if (0 == strcmp (function, "mr_strdup"))
+    ++node_allocations;
+  return (saved_calloc (filename, function, line, count, size));
+}
+
+START_TEST (scalars_are_not_copied) {
+  yaml_scalars_t orig = { .i = -7, .d = 2.5, .b = true, .c = 'x', .color = YAML_BLUE, .tag = "tag", .str = "string" };
+  char * saved = MR_SAVE_YAML (yaml_scalars_t, &orig);
+  ck_assert_msg (saved != NULL, "save failed");
+
+  yaml_scalars_t loaded;
+  /* the first load initializes the library */
+  ck_assert_msg (MR_SUCCESS == MR_LOAD_YAML (yaml_scalars_t, saved, &loaded), "load failed");
+  MR_FREE_RECURSIVELY (yaml_scalars_t, &loaded);
+
+  saved_calloc = mr_conf.mr_mem.calloc;
+  mr_conf.mr_mem.calloc = counting_calloc;
+  node_allocations = 0;
+  mr_status_t status = MR_LOAD_YAML (yaml_scalars_t, saved, &loaded);
+  mr_conf.mr_mem.calloc = saved_calloc;
+
+  ck_assert_msg (MR_SUCCESS == status, "load failed");
+  ck_assert_msg ((-7 == loaded.i) && (2.5 == loaded.d) && loaded.b && ('x' == loaded.c) && (YAML_BLUE == loaded.color)
+                 && (0 == strcmp ("tag", loaded.tag)) && (NULL != loaded.str) && (0 == strcmp ("string", loaded.str)),
+                 "loaded values differ");
+  /* the only copy is the string of the loaded structure */
+  ck_assert_msg (1 == node_allocations, "%ld copies of strings", node_allocations);
+  MR_FREE_RECURSIVELY (yaml_scalars_t, &loaded);
+  MR_FREE (saved);
+} END_TEST
+
 MAIN_TEST_SUITE ((short_list_round_trip, "a list round-trips through YAML"),
-                 (long_list_size, "a list of 5000 nodes is saved to YAML in linear size"));
+                 (long_list_size, "a list of 5000 nodes is saved to YAML in linear size"),
+                 (scalars_are_not_copied, "load does not copy values of YAML scalars"));

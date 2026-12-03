@@ -36,6 +36,7 @@ mr_value_to_mr_ptrdes (mr_ptrdes_t * ptrdes, mr_value_t * mr_value, char * str)
 
     case MR_VT_STRING:
     case MR_VT_UNALLOCATED_STRING:
+    case MR_VT_EXTERNAL_STRING:
       ptrdes->vt_string = mr_value->vt_string;
       break;
 
@@ -134,6 +135,7 @@ mr_ptrdes_to_mr_value (mr_value_t * mr_value, mr_ptrdes_t * ptrdes, char * str)
 
     case MR_VT_STRING:
     case MR_VT_UNALLOCATED_STRING:
+    case MR_VT_EXTERNAL_STRING:
       mr_value->vt_string = ptrdes->vt_string;
       break;
 
@@ -655,6 +657,7 @@ mr_value_cast (mr_value_type_t value_type, mr_value_t * mr_value)
 
     case MR_VT_STRING:
     case MR_VT_UNALLOCATED_STRING:
+    case MR_VT_EXTERNAL_STRING:
       {
         mr_value_t result = { .value_type = value_type };
         if (NULL == mr_value->vt_string)

@@ -535,6 +535,7 @@ TYPEDEF_ENUM (mr_value_type_t, ATTRIBUTES (__attribute__ ((packed)), "type of va
               (MR_VT_CHAR, , "vt_char"),
               (MR_VT_STRING, , "vt_string"),
               (MR_VT_UNALLOCATED_STRING, , "vt_string"),
+              (MR_VT_EXTERNAL_STRING, , "vt_string"),
               (MR_VT_SUBSTR, , "vt_substr"),
               (MR_VT_SUBSTR_POS, , "vt_substr_pos"),
               (MR_VT_UINTPTR, , "vt_uintptr"),

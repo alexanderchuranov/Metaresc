@@ -345,6 +345,11 @@ mr_free_ptrdes_values (mr_ra_ptrdes_t * ptrs)
             MR_FREE (ptrs->ra[i].vt_string);
           break;
 
+        case MR_VT_EXTERNAL_STRING:
+          /* allocated by the parsing library, not by mr_conf.mr_mem */
+          free (ptrs->ra[i].vt_string);
+          break;
+
         case MR_VT_INTMAX:
           if (ptrs->ra[i].vt_intmax)
             MR_FREE (ptrs->ra[i].vt_intmax);
@@ -596,6 +601,7 @@ mr_load_func (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
 
       case MR_VT_STRING:
       case MR_VT_UNALLOCATED_STRING:
+      case MR_VT_EXTERNAL_STRING:
         if (NULL == ptrdes->vt_string)
           {
             MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNEXPECTED_NULL_POINTER);
@@ -733,6 +739,7 @@ mr_load_char (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
 
     case MR_VT_STRING:
     case MR_VT_UNALLOCATED_STRING:
+    case MR_VT_EXTERNAL_STRING:
       if (NULL == ptrdes->vt_string)
         {
           MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNEXPECTED_NULL_POINTER);
@@ -829,7 +836,10 @@ mr_load_string (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
           break;
 
         case MR_VT_UNALLOCATED_STRING:
+        case MR_VT_EXTERNAL_STRING:
           *(char**)ptrdes->data.ptr = mr_strdup (ptrdes->vt_string);
+          if (NULL == *(char**)ptrdes->data.ptr)
+            status = MR_FAILURE;
           break;
 
         case MR_VT_INTPTR:
@@ -942,6 +952,7 @@ mr_load_char_array (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
 
     case MR_VT_STRING:
     case MR_VT_UNALLOCATED_STRING:
+    case MR_VT_EXTERNAL_STRING:
       if (NULL == ptrdes->vt_string)
         {
           MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNEXPECTED_NULL_POINTER);
