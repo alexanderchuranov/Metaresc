@@ -239,6 +239,7 @@ TYPEDEF_UNION (hostile_iu_t, (int32_t, i), (float, f));
 TYPEDEF_STRUCT (hostile_union_t, (hostile_iu_t, u));
 
 static long live_allocations = 0;
+static long discriminator_allocations = 0;
 static void * (*saved_calloc) (const char *, const char *, int, size_t, size_t);
 static void * (*saved_realloc) (const char *, const char *, int, void *, size_t);
 static void (*saved_free) (const char *, const char *, int, void *);
@@ -247,6 +248,8 @@ static void *
 counting_calloc (const char * filename, const char * function, int line, size_t count, size_t size)
 {
   void * ptr = saved_calloc (filename, function, line, count, size);
+  if (0 == strcmp (function, "xdr_load_string")) /* the unions of this test have no strings */
+    ++discriminator_allocations;
   if (ptr)
     ++live_allocations;
   return (ptr);
@@ -313,11 +316,34 @@ START_TEST (union_discriminator_freed) {
   ck_assert_msg (0 == load_union_discriminator (MR_FAILURE, 0, 8, NULL, false), "truncated discriminator leaked");
   ck_assert_msg (0 == load_union_discriminator (MR_FAILURE, MR_IS_NULL, 0, NULL, false), "NULL discriminator leaked");
   ck_assert_msg (0 == load_union_discriminator (MR_FAILURE, 0, 1, "x", true), "unknown discriminator leaked");
+  /* names of branches are read to a buffer on the stack, longer names are rejected */
+  ck_assert_msg (0 == load_union_discriminator (MR_FAILURE, 0, 8, "iiiiiiii", true), "long discriminator leaked");
+  ck_assert_msg (0 == load_union_discriminator (MR_FAILURE, 0, UINT32_MAX, "i", true), "huge discriminator leaked");
+  ck_assert_msg (0 == discriminator_allocations, "a discriminator of a union was allocated");
+} END_TEST
+
+TYPEDEF_STRUCT (hostile_branch_with_a_name_that_is_longer_than_names_of_all_builtin_types_t,
+                (int32_t, x));
+TYPEDEF_STRUCT (hostile_ptr_t,
+                (mr_ptr_t, ptr, , "ptr_type"),
+                (char *, ptr_type));
+
+START_TEST (long_name_of_registered_pointer_branch) {
+  /* types are added to the union mr_ptr_t on registration, their names may be the longest ones */
+  hostile_branch_with_a_name_that_is_longer_than_names_of_all_builtin_types_t value = { .x = 7 };
+  hostile_ptr_t orig = { .ptr.ptr = &value, .ptr_type = "hostile_branch_with_a_name_that_is_longer_than_names_of_all_builtin_types_t" };
+  mr_rarray_t ra = MR_SAVE_XDR_RA (hostile_ptr_t, &orig);
+  hostile_ptr_t x;
+  ck_assert_msg (MR_SUCCESS == MR_LOAD_XDR_RA (hostile_ptr_t, &ra, &x), "load failed");
+  ck_assert_msg ((NULL != x.ptr.ptr) && (7 == ((hostile_branch_with_a_name_that_is_longer_than_names_of_all_builtin_types_t*)x.ptr.ptr)->x), "wrong value");
+  MR_FREE_RECURSIVELY (hostile_ptr_t, &x);
+  MR_FREE (ra.data.ptr);
 } END_TEST
 
 MAIN_TEST_SUITE ((valid_char_array_roundtrips, "valid char array round-trips"),
                  (odd_length_string_roundtrips, "strings of odd length round-trip through the stream in memory"),
                  (union_discriminator_freed, "a discriminator of a union is freed on every failure"),
+                 (long_name_of_registered_pointer_branch, "a long name of a branch of mr_ptr_t loads"),
                  (char_array_pointer_elements, "elements of pointers on char arrays have a fixed size"),
                  (valid_int_array_roundtrips, "valid int array round-trips"),
                  (oversized_char_array_rejected, "oversized char array length rejected"),

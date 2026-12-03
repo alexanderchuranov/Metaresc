@@ -1544,6 +1544,20 @@ mr_type_size (mr_type_t mr_type)
 }
 
 /**
+ * Accounts the name of a field that is looked up by name in a structure or
+ * a union, so a loader can read a name to a buffer on the stack.
+ * @param struct_param parameters of the structure or the union
+ * @param fdp field descriptor
+ */
+static void
+mr_update_field_name_max_length (mr_struct_param_t * struct_param, mr_fd_t * fdp)
+{
+  size_t length = strlen (fdp->name.str);
+  if (struct_param->field_name_max_length < length)
+    struct_param->field_name_max_length = length;
+}
+
+/**
  * Add type to union mr_ptr_t.
  * @param tdp a pointer on statically initialized type descriptor
  * @return status
@@ -1574,6 +1588,7 @@ mr_register_type_pointer (mr_td_t * tdp)
 
   mr_ic_add (&mr_conf.field_by_name, fdp);
   mr_ic_add (&mr_conf.field_by_name_and_type, fdp);
+  mr_update_field_name_max_length (&union_tdp->param.struct_param, fdp);
 
   return ((NULL == mr_ic_add (&union_tdp->param.struct_param.field_by_name, fdp)) ? MR_FAILURE : MR_SUCCESS);
 }
@@ -2004,6 +2019,11 @@ mr_init_struct (mr_td_t * tdp)
   mr_ic_new (&tdp->param.struct_param.field_by_name, mr_fd_name_get_hash, mr_fd_name_cmp, "mr_fd_t", MR_IC_STATIC_ARRAY, NULL);
   mr_ic_index (&tdp->param.struct_param.field_by_name, (mr_ptr_t*)tdp->param.struct_param.fields,
                tdp->param.struct_param.fields_count * sizeof (tdp->param.struct_param.fields[0]));
+
+  tdp->param.struct_param.field_name_max_length = 0;
+  int i;
+  for (i = 0; i < tdp->param.struct_param.fields_count; ++i)
+    mr_update_field_name_max_length (&tdp->param.struct_param, tdp->param.struct_param.fields[i]);
 }
 
 /**

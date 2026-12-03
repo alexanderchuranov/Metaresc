@@ -798,35 +798,46 @@ xdr_load_union (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
 {
   mr_td_t * tdp = ptrs->ra[idx].fdp ? ptrs->ra[idx].fdp->stype.tdp : NULL;
   char * data = ptrs->ra[idx].data.ptr;
-  char * discriminator = NULL;
-  mr_status_t status = MR_FAILURE;
-  mr_ptrdes_t ptrdes = { .data.ptr = &discriminator, }; /* temporary pointer descriptor for union discriminator string */
+  mr_ptrdes_t ptrdes = {}; /* temporary pointer descriptor for the flags of union discriminator string */
   mr_ra_ptrdes_t ptrs_ = { .ra = &ptrdes, .size = sizeof (ptrdes), .alloc_size = -1, }; /* temporary resizeable array */
+  uint32_t length = 0;
 
   if (NULL == tdp)
     return (MR_FAILURE);
 
-  /*
-    The string is loaded into a temporary node, so the rollback of a failed
-    load does not free it: it is freed here also when its data is truncated.
-    A NULL string or a reference is not a name of a branch.
-  */
-  if ((MR_SUCCESS != xdr_load_string (xdrs, 0, &ptrs_)) || (NULL == discriminator))
-    MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNION_DISCRIMINATOR_ERROR, discriminator ? discriminator : "");
-  else if (0 == tdp->param.struct_param.fields_count) /* check for an empty union */
-    status = MR_SUCCESS;
-  else
+  /* a NULL string or a reference is not a name of a branch */
+  if ((MR_SUCCESS != xdr_load_flags (xdrs, 0, &ptrs_)) ||
+      (ptrdes.flags & (MR_IS_NULL | MR_IS_REFERENCE | MR_IS_CONTENT_REFERENCE)) ||
+      !xdr_uint32_t (xdrs, &length))
     {
-      mr_fd_t * fdp = mr_get_fd_by_name (tdp, discriminator);
-      if (NULL == fdp)
-        MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNION_DISCRIMINATOR_ERROR, discriminator);
-      else
-        status = xdr_load_inner (data + fdp->offset, fdp, xdrs, ptrs, idx);
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNION_DISCRIMINATOR_ERROR, "");
+      return (MR_FAILURE);
     }
 
-  if (discriminator)
-    MR_FREE (discriminator);
-  return (status);
+  /* the name is loaded to a buffer on the stack, a longer one can't be a name of a branch */
+  size_t max_length = tdp->param.struct_param.field_name_max_length;
+  size_t name_length = MR_MIN (length, max_length);
+  char name[max_length + 1];
+  if (!xdr_opaque (xdrs, name, name_length))
+    name_length = 0;
+  name[name_length] = 0;
+
+  if (name_length != length) /* truncated stream or too long name, the message shows a prefix of it */
+    {
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNION_DISCRIMINATOR_ERROR, name);
+      return (MR_FAILURE);
+    }
+
+  if (0 == tdp->param.struct_param.fields_count) /* check for an empty union */
+    return (MR_SUCCESS);
+
+  mr_fd_t * fdp = mr_get_fd_by_name (tdp, name);
+  if (NULL == fdp)
+    {
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNION_DISCRIMINATOR_ERROR, name);
+      return (MR_FAILURE);
+    }
+  return (xdr_load_inner (data + fdp->offset, fdp, xdrs, ptrs, idx));
 }
 
 /**

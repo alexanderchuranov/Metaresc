@@ -451,6 +451,7 @@ TYPEDEF_STRUCT (mr_struct_param_t,
                  { .count_field_offset = offsetof (mr_struct_param_t, fields_count) }, "count_field_offset"),
                 (ssize_t, fields_count, , "count of 'fields' array"),
                 (mr_ic_t, field_by_name, , "lookup by field names"),
+                (size_t, field_name_max_length, , "length of the longest name in 'field_by_name'"),
                 );
 
 TYPEDEF_UNION (mr_td_param_t,
