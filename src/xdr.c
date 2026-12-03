@@ -1263,12 +1263,12 @@ static xdr_handler_t xdr_save_handler[MR_TYPE_LAST] =
  * @return status
  */
 static mr_status_t
-xdr_save_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, void * context)
+xdr_save_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, mr_ptr_t context)
 {
   if (MR_DFS_PRE_ORDER != order)
     return (MR_SUCCESS);
 
-  XDR * xdrs = context;
+  XDR * xdrs = context.ptr;
 
   xdr_handler_t save_handler = NULL;
   if ((ptrs[idx].mr_type >= 0) && (ptrs[idx].mr_type < MR_TYPE_LAST))

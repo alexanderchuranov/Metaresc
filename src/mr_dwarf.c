@@ -1516,7 +1516,7 @@ process_td (mr_ptr_t key, void * context)
  * @return MR_SUCCESS
  */
 static mr_status_t __attribute__ ((unused))
-mr_remove_empty_node_visitor (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, void * context)
+mr_remove_empty_node_visitor (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, mr_ptr_t context)
 {
   if ((MR_DFS_POST_ORDER != order) || !((MR_STRUCT_TYPES >> ptrs[idx].mr_type) & 1))
     return (MR_SUCCESS);

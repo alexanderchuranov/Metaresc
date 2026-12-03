@@ -453,9 +453,9 @@ xml1_post_print_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_rarray_t *
  * @return status
  */
 static mr_status_t
-xml1_print_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, void * context)
+xml1_print_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, mr_ptr_t context)
 {
-  mr_rarray_t * mr_ra_str = context;
+  mr_rarray_t * mr_ra_str = context.ptr;
 
   switch (order)
     {
@@ -515,12 +515,12 @@ TYPEDEF_STRUCT (xml2_save_context_t, ATTRIBUTES ( , "context of xml2_save_node")
  * @return status
  */
 static mr_status_t
-xml2_save_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, void * context)
+xml2_save_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, mr_ptr_t context)
 {
   if (MR_DFS_PRE_ORDER != order)
     return (MR_SUCCESS);
 
-  xml2_save_context_t * xml2_save_context = context;
+  xml2_save_context_t * xml2_save_context = context.ptr;
   mr_rarray_t * mr_ra_str = xml2_save_context->mr_ra_str;
   mr_idx_t parent = ptrs[idx].parent;
   char number[MR_INT_TO_STRING_BUF_SIZE];

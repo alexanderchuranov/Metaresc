@@ -602,9 +602,9 @@ static mr_yaml_save_handler_t yaml_post_save_tbl[MR_TYPE_LAST] =
  * @return status
  */
 static mr_status_t
-yaml_print_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, void * context)
+yaml_print_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, mr_ptr_t context)
 {
-  mr_yaml_context_t * mr_yaml_context = context;
+  mr_yaml_context_t * mr_yaml_context = context.ptr;
   mr_yaml_save_handler_t save_handler = NULL;
   mr_type_t mr_type = ptrs[idx].mr_type;
   

@@ -1795,7 +1795,7 @@ mr_ptrs_dfs_impl (mr_ptrdes_t * ptrs, mr_ptrdes_processor_t processor, mr_ptr_t 
  * @return MR_SUCCESS
  */
 static mr_status_t
-mr_reorder_strings_visitor (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, void * context)
+mr_reorder_strings_visitor (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, mr_ptr_t context)
 {
   if (MR_DFS_POST_ORDER != order)
     return (MR_SUCCESS);
@@ -1855,7 +1855,7 @@ mr_reorder_strings (mr_ptrdes_t * ptrs)
  * @return MR_SUCCESS
  */
 static mr_status_t
-mr_remove_empty_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, void * context)
+mr_remove_empty_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, mr_ptr_t context)
 {
   if ((MR_DFS_POST_ORDER != order) || !((MR_STRUCT_TYPES >> ptrs[idx].mr_type) & 1))
     return (MR_SUCCESS);
@@ -1887,11 +1887,11 @@ mr_remove_empty_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_
  * @param context untyped pointer on context passed through DFS traverse
  */
 mr_status_t
-mr_renumber_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, void * context)
+mr_renumber_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, mr_ptr_t context)
 {
   if (MR_DFS_PRE_ORDER != order)
     return (MR_SUCCESS);
-  mr_idx_t * idx_ = context;
+  mr_idx_t * idx_ = context.ptr;
   ptrs[idx].idx = (*idx_)++;
   return (MR_SUCCESS);
 }
@@ -1908,11 +1908,11 @@ mr_renumber_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t or
  * @return MR_SUCCESS
  */
 static mr_status_t
-mr_update_pointers_content (mr_ptrdes_t * ra, mr_idx_t idx, int level, mr_dfs_order_t order, void * context)
+mr_update_pointers_content (mr_ptrdes_t * ra, mr_idx_t idx, int level, mr_dfs_order_t order, mr_ptr_t context)
 {
   if (MR_DFS_PRE_ORDER != order)
     return (MR_SUCCESS);
-  mr_idx_t * idx_ = context;
+  mr_idx_t * idx_ = context.ptr;
   ra[idx].idx = (*idx_)++;
 
   mr_idx_t parent = ra[idx].parent;

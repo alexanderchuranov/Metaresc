@@ -375,9 +375,9 @@ json_post_print_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_rarray_t *
  * @return status
  */
 static mr_status_t
-json_print_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, void * context)
+json_print_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, mr_ptr_t context)
 {
-  mr_rarray_t * mr_ra_str = context;
+  mr_rarray_t * mr_ra_str = context.ptr;
 
   switch (order)
     {

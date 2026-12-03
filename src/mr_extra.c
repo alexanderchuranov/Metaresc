@@ -224,7 +224,7 @@ mr_free_recursively (mr_ptrdes_t * ptrs)
  * @return MR_SUCCESS
  */
 static mr_status_t
-calc_relative_addr (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, void * context)
+calc_relative_addr (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, mr_ptr_t context)
 {
   if (MR_DFS_PRE_ORDER != order)
     return (MR_SUCCESS);
@@ -450,7 +450,7 @@ mr_hash_str (const char * str)
  * @return MR_SUCCESS
  */
 static mr_status_t
-node_hash (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, void * context)
+node_hash (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t order, mr_ptr_t context)
 {
   if (MR_DFS_POST_ORDER != order)
     return (MR_SUCCESS);
