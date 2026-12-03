@@ -239,7 +239,7 @@ TYPEDEF_UNION (hostile_iu_t, (int32_t, i), (float, f));
 TYPEDEF_STRUCT (hostile_union_t, (hostile_iu_t, u));
 
 static long live_allocations = 0;
-static long discriminator_allocations = 0;
+static long string_allocations = 0;
 static void * (*saved_calloc) (const char *, const char *, int, size_t, size_t);
 static void * (*saved_realloc) (const char *, const char *, int, void *, size_t);
 static void (*saved_free) (const char *, const char *, int, void *);
@@ -248,8 +248,8 @@ static void *
 counting_calloc (const char * filename, const char * function, int line, size_t count, size_t size)
 {
   void * ptr = saved_calloc (filename, function, line, count, size);
-  if (0 == strcmp (function, "xdr_load_string")) /* the unions of this test have no strings */
-    ++discriminator_allocations;
+  if (0 == strcmp (function, "xdr_load_string"))
+    ++string_allocations;
   if (ptr)
     ++live_allocations;
   return (ptr);
@@ -291,6 +291,7 @@ load_union_discriminator (mr_status_t expected, uint32_t flags, uint32_t length,
   hostile_union_t x;
   memset (&x, 0, sizeof (x));
   live_allocations = 0;
+  string_allocations = 0;
   saved_calloc = mr_conf.mr_mem.calloc;
   saved_realloc = mr_conf.mr_mem.realloc;
   saved_free = mr_conf.mr_mem.free;
@@ -319,7 +320,8 @@ START_TEST (union_discriminator_freed) {
   /* names of branches are read to a buffer on the stack, longer names are rejected */
   ck_assert_msg (0 == load_union_discriminator (MR_FAILURE, 0, 8, "iiiiiiii", true), "long discriminator leaked");
   ck_assert_msg (0 == load_union_discriminator (MR_FAILURE, 0, UINT32_MAX, "i", true), "huge discriminator leaked");
-  ck_assert_msg (0 == discriminator_allocations, "a discriminator of a union was allocated");
+  /* the unions of this test have no strings */
+  ck_assert_msg (0 == string_allocations, "a discriminator of a union was allocated");
 } END_TEST
 
 TYPEDEF_STRUCT (hostile_branch_with_a_name_that_is_longer_than_names_of_all_builtin_types_t,
@@ -340,6 +342,32 @@ START_TEST (long_name_of_registered_pointer_branch) {
   MR_FREE (ra.data.ptr);
 } END_TEST
 
+TYPEDEF_STRUCT (hostile_string_t, (char *, str));
+
+START_TEST (string_length_that_wraps_rejected) {
+  /* the length plus a terminating zero wraps around to an empty block */
+  XDR xdrs;
+  mr_rarray_t ra = { .type = "uint8_t" };
+  uint32_t flags = 0;
+  uint32_t length = UINT32_MAX;
+  mr_xdrra_create (&xdrs, &ra, XDR_ENCODE);
+  ck_assert_msg (xdr_uint32_t (&xdrs, &flags), "failed to encode flags");
+  ck_assert_msg (xdr_uint32_t (&xdrs, &length), "failed to encode length");
+
+  hostile_string_t x;
+  /* the first load initializes the library, its allocations are not counted */
+  ck_assert_msg (MR_FAILURE == MR_LOAD_XDR_RA (hostile_string_t, &ra, &x), "load succeeded");
+  saved_calloc = mr_conf.mr_mem.calloc;
+  mr_conf.mr_mem.calloc = counting_calloc;
+  string_allocations = 0;
+  mr_status_t status = MR_LOAD_XDR_RA (hostile_string_t, &ra, &x);
+  mr_conf.mr_mem.calloc = saved_calloc;
+
+  ck_assert_msg (MR_FAILURE == status, "load succeeded");
+  ck_assert_msg (0 == string_allocations, "a block was allocated for the string");
+  MR_FREE (ra.data.ptr);
+} END_TEST
+
 MAIN_TEST_SUITE ((valid_char_array_roundtrips, "valid char array round-trips"),
                  (odd_length_string_roundtrips, "strings of odd length round-trip through the stream in memory"),
                  (union_discriminator_freed, "a discriminator of a union is freed on every failure"),
@@ -348,6 +376,7 @@ MAIN_TEST_SUITE ((valid_char_array_roundtrips, "valid char array round-trips"),
                  (valid_int_array_roundtrips, "valid int array round-trips"),
                  (oversized_char_array_rejected, "oversized char array length rejected"),
                  (oversized_int_array_rejected, "oversized int array count rejected"),
+                 (string_length_that_wraps_rejected, "a string length that wraps around is rejected"),
                  (unexpected_flags_rejected, "pointer flags that XDR save does not write are rejected")
                  );
 

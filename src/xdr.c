@@ -718,6 +718,12 @@ xdr_load_string (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
       *str = NULL;
       if (!xdr_uint32_t (xdrs, &size))
         return (MR_FAILURE);
+      /* the size of the block with a terminating zero must not wrap around */
+      if (UINT32_MAX == size)
+        {
+          MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_RANGE_CHECK, ptrs->ra[idx].fdp ? ptrs->ra[idx].fdp->name.str : "");
+          return (MR_FAILURE);
+        }
       *str = MR_CALLOC (size + 1, sizeof (**str));
       if (NULL == *str)
         {
