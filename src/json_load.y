@@ -62,10 +62,7 @@
 		      }
 		  }
 		/* the code point is written in UTF-8, which is not longer than the escape */
-		char utf8[sizeof (uint32_t) + 1];
-		int k, utf8_size = mr_utf8_encode (code, utf8);
-		for (k = 0; k < utf8_size; ++k)
-		  MR_UNQUOTE_PUT (dst, length, utf8[k]);
+		length = mr_unquote_put_utf8 (dst, length, code);
 	      }
 	    else
 	      MR_UNQUOTE_PUT (dst, length, src->str[i]);

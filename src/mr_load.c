@@ -19,6 +19,7 @@
 #include <mr_save.h>
 #include <mr_load.h>
 #include <mr_value.h>
+#include <mr_stringify.h>
 
 TYPEDEF_FUNC (mr_status_t, mr_load_handler_t, (mr_idx_t /* idx */, mr_ra_load_ptrdes_t * /* load */));
 
@@ -342,11 +343,6 @@ mr_free_ptrdes_values (mr_ra_ptrdes_t * ptrs)
     {
       switch (ptrs->ra[i].value_type)
         {
-        case MR_VT_STRING:
-          if (ptrs->ra[i].vt_string)
-            MR_FREE (ptrs->ra[i].vt_string);
-          break;
-
         case MR_VT_EXTERNAL_STRING:
           /* allocated by the parsing library, not by mr_conf.mr_mem */
           free (ptrs->ra[i].vt_string);
@@ -494,6 +490,23 @@ mr_scan_digits (mr_substr_t * src, size_t offset, uint32_t base, size_t max_digi
 }
 
 /**
+ * Appends a code point in UTF-8 to the result of an unquote function.
+ * @param dst substring with the buffer of the result and its size
+ * @param length length of the result
+ * @param code code point
+ * @return new length of the result, which counts also the bytes that do not fit
+ */
+size_t
+mr_unquote_put_utf8 (mr_substr_t * dst, size_t length, uint32_t code)
+{
+  char utf8[sizeof (code)];
+  int i, size = mr_utf8_encode (code, utf8);
+  for (i = 0; i < size; ++i)
+    MR_UNQUOTE_PUT (dst, length, utf8[i]);
+  return (length);
+}
+
+/**
  * Unquote function of strings without escapes, copies the substring.
  * @param src substring
  * @param dst buffer of the result and its size, the result is truncated to it and is zero terminated if shorter
@@ -510,6 +523,17 @@ mr_substr_copy (mr_substr_t * src, mr_substr_t * dst)
 }
 
 /**
+ * Returns the decoder of the substrings of a load.
+ * @param load descriptors of loaded data and the parsed string
+ * @return unquote function of the parser, or a plain copy if there is none
+ */
+static mr_unquote_t
+mr_load_unquote (mr_ra_load_ptrdes_t * load)
+{
+  return (load->unquote ? load->unquote : mr_substr_copy);
+}
+
+/**
  * Decodes the substring of a node into a buffer.
  * @param ptrdes node with a substring value
  * @param load descriptors of loaded data and the parsed string
@@ -522,8 +546,7 @@ mr_decode_substr (mr_ptrdes_t * ptrdes, mr_ra_load_ptrdes_t * load, char * dst, 
 {
   mr_substr_t src = { .str = &load->str[ptrdes->vt_substr_pos.offset], .length = ptrdes->vt_substr_pos.length, };
   mr_substr_t dst_substr = { .str = dst, .length = dst_size, };
-  mr_unquote_t unquote = load->unquote ? load->unquote : mr_substr_copy;
-  return (unquote (&src, &dst_substr));
+  return (mr_load_unquote (load) (&src, &dst_substr));
 }
 
 /**
@@ -729,7 +752,6 @@ mr_load_func (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
         }
         break;
 
-      case MR_VT_STRING:
       case MR_VT_UNALLOCATED_STRING:
       case MR_VT_EXTERNAL_STRING:
         if (NULL == ptrdes->vt_string)
@@ -830,6 +852,43 @@ mr_load_complex (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
 }
 
 /**
+ * Checks if the substring of a node has the char that begins an escape in its
+ * format, also if the escape is not known and is decoded as it is written.
+ * @param ptrdes node with a substring value
+ * @param load descriptors of loaded data and the parsed string
+ * @return true if there is such a char
+ */
+static bool
+mr_substr_has_escapes (mr_ptrdes_t * ptrdes, mr_ra_load_ptrdes_t * load)
+{
+  int escape = (xml_unquote_string == load->unquote) ? '&' : '\\';
+  return (NULL != memchr (&load->str[ptrdes->vt_substr_pos.offset], escape, ptrdes->vt_substr_pos.length));
+}
+
+/**
+ * Stores a string that is a single char. JSON and XML are UTF-8, and save
+ * writes a char beyond ASCII as an escape of the code point U+0080 to U+00FF,
+ * which is decoded as a sequence of two bytes.
+ * @param str string, not necessarily zero terminated
+ * @param length length of the string
+ * @param dst receives the char
+ * @return true if the string is a single char
+ */
+static bool
+mr_load_single_char (const char * str, size_t length, char * dst)
+{
+  const unsigned char * u = (const unsigned char *)str;
+
+  if (sizeof (char) == length)
+    *dst = str[0];
+  else if ((2 == length) && ((0xC2 == u[0]) || (0xC3 == u[0])) && (0x80 == (u[1] & 0xC0)))
+    *(unsigned char*)dst = ((u[0] & 0x1F) << 6) | (u[1] & 0x3F);
+  else
+    return (false);
+  return (true);
+}
+
+/**
  * MR_CHAR load handler. Handles nonprint characters in octal format.
  * @param idx node index
  * @param load descriptors of loaded data and the parsed string
@@ -848,30 +907,24 @@ mr_load_char (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
       {
         char buf[1 << 8];
         size_t length = load->str ? mr_decode_substr (ptrdes, load, buf, sizeof (buf)) : 0;
-        unsigned char * u = (unsigned char *)buf;
 
         if (length == 0)
           *(char*)ptrdes->data.ptr = 0;
-        else if (length == sizeof (char))
-          *(char*)ptrdes->data.ptr = buf[0];
-        /*
-          JSON and XML are UTF-8, and save writes a char beyond ASCII as an escape of
-          the code point U+0080 to U+00FF, which is decoded as a sequence of two bytes.
-        */
-        else if ((2 == length) && ((0xC2 == u[0]) || (0xC3 == u[0])) && (0x80 == (u[1] & 0xC0)))
-          *(unsigned char*)ptrdes->data.ptr = ((u[0] & 0x1F) << 6) | (u[1] & 0x3F);
-        else if (length < ptrdes->vt_substr_pos.length)
+        else if (!mr_load_single_char (buf, length, ptrdes->data.ptr))
           {
-            /* escapes that are not a single char may be a number */
-            mr_value_t mr_value;
-            if (MR_SUCCESS != mr_load_cast (&mr_value, MR_VT_INTMAX, ptrdes, load))
-              return (MR_FAILURE);
-            *(char*)ptrdes->data.ptr = mr_value.vt_intmax;
-          }
-        else
-          {
-            buf[(length < sizeof (buf)) ? length : sizeof (buf) - 1] = 0;
-            MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_READ_CHAR, buf);
+            if (mr_substr_has_escapes (ptrdes, load))
+              {
+                /* escapes that are not a single char may be a number */
+                mr_value_t mr_value;
+                if (MR_SUCCESS != mr_load_cast (&mr_value, MR_VT_INTMAX, ptrdes, load))
+                  return (MR_FAILURE);
+                *(char*)ptrdes->data.ptr = mr_value.vt_intmax;
+              }
+            else
+              {
+                buf[(length < sizeof (buf)) ? length : sizeof (buf) - 1] = 0;
+                MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_READ_CHAR, buf);
+              }
           }
       }
       break;
@@ -880,7 +933,6 @@ mr_load_char (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
       *(char*)ptrdes->data.ptr = ptrdes->vt_char;
       break;
 
-    case MR_VT_STRING:
     case MR_VT_UNALLOCATED_STRING:
     case MR_VT_EXTERNAL_STRING:
       if (NULL == ptrdes->vt_string)
@@ -890,23 +942,8 @@ mr_load_char (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
           break;
         }
 
-      if (strlen (ptrdes->vt_string) == sizeof (char))
-        {
-          *(char*)ptrdes->data.ptr = ptrdes->vt_string[0];
-          break;
-        }
-      /*
-        JSON and XML are UTF-8, and save writes a char beyond ASCII as an escape of
-        the code point U+0080 to U+00FF, which loads as a sequence of two bytes.
-      */
-      {
-        unsigned char * s = (unsigned char *)ptrdes->vt_string;
-        if ((2 == strlen (ptrdes->vt_string)) && ((0xC2 == s[0]) || (0xC3 == s[0])) && (0x80 == (s[1] & 0xC0)))
-          {
-            *(unsigned char*)ptrdes->data.ptr = ((s[0] & 0x1F) << 6) | (s[1] & 0x3F);
-            break;
-          }
-      }
+      if (mr_load_single_char (ptrdes->vt_string, strlen (ptrdes->vt_string), ptrdes->data.ptr))
+        break;
       __attribute__ ((fallthrough));
 
     default:
@@ -973,11 +1010,6 @@ mr_load_string (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
             }
           break;
           
-        case MR_VT_STRING:
-          *(char**)ptrdes->data.ptr = ptrdes->vt_string;
-          ptrdes->vt_string = NULL;
-          break;
-
         case MR_VT_UNALLOCATED_STRING:
         case MR_VT_EXTERNAL_STRING:
           *(char**)ptrdes->data.ptr = mr_strdup (ptrdes->vt_string);
@@ -1088,11 +1120,10 @@ mr_load_char_array (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
     case MR_VT_SUBSTR_POS:
       {
         mr_substr_t substr = { .str = &load->str[ptrdes->vt_substr_pos.offset], .length = ptrdes->vt_substr_pos.length, };
-        status = mr_get_char_array (idx, ptrs, &substr, load->unquote ? load->unquote : mr_substr_copy);
+        status = mr_get_char_array (idx, ptrs, &substr, mr_load_unquote (load));
       }
       break;
 
-    case MR_VT_STRING:
     case MR_VT_UNALLOCATED_STRING:
     case MR_VT_EXTERNAL_STRING:
       if (NULL == ptrdes->vt_string)

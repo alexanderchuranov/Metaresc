@@ -69,18 +69,22 @@ xml_unquote_string (mr_substr_t * src, mr_substr_t * dst)
       MR_UNQUOTE_PUT (dst, length, src->str[i]);
     else
       {
+        /* nothing beyond the substring is read, it is not zero terminated */
+        size_t rest = src->length - i;
+        char next = (rest > 1) ? src->str[i + 1] : 0;
+
         /* the escape sequence for the messages, strncpy does not terminate a copy of the full size */
         char esc[ESC_SIZE + 1];
-        strncpy (esc, &src->str[i], sizeof (esc) - 1);
-        esc[sizeof (esc) - 1] = 0;
+        strncpy (esc, &src->str[i], MR_MIN (rest, sizeof (esc) - 1));
+        esc[MR_MIN (rest, sizeof (esc) - 1)] = 0;
         char * semicolon = strchr (esc, ';');
         if (semicolon)
           semicolon[1] = 0;
 
-        if ('#' == src->str[i + 1])
+        if ('#' == next)
           {
             /* a reference has a hexadecimal or a decimal code point, up to U+10FFFF, and is closed by ';' */
-            bool hex = ('x' == src->str[i + 2]);
+            bool hex = (rest > 2) && ('x' == src->str[i + 2]);
             size_t start = i + (hex ? 3 : 2);
             uint32_t code;
             size_t digits = mr_scan_digits (src, start, hex ? 16 : 10, hex ? 6 : 7, &code);
@@ -94,17 +98,14 @@ xml_unquote_string (mr_substr_t * src, mr_substr_t * dst)
               {
                 i = end; /* one more +1 in the loop */
                 /* a reference is a Unicode code point, written in UTF-8; it is not longer than the reference */
-                char utf8[sizeof (uint32_t) + 1];
-                int k, utf8_size = mr_utf8_encode (code, utf8);
-                for (k = 0; k < utf8_size; ++k)
-                  MR_UNQUOTE_PUT (dst, length, utf8[k]);
+                length = mr_unquote_put_utf8 (dst, length, code);
               }
           }
         else
           {
             bool found = false;
-            unsigned char hash = tolower (src->str[i + 1]);
-            if (esc_seq_hash[hash].esc_seq)
+            unsigned char hash = tolower ((unsigned char)next);
+            if (esc_seq_hash[hash].esc_seq && (rest >= (size_t)esc_seq_hash[hash].length))
               if (0 == strncasecmp (&src->str[i + 2],
                                     &esc_seq_hash[hash].esc_seq[2],
                                     esc_seq_hash[hash].length - 2))

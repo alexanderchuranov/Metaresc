@@ -636,7 +636,7 @@ TYPEDEF_STRUCT (mr_ptrdes_t, ATTRIBUTES ( , "pointer descriptor type"),
                 END_ANON_UNION ("value_type"),
                 );
 
-TYPEDEF_FUNC (size_t, mr_unquote_t, (mr_substr_t * /* src */, mr_substr_t * /* dst */), ATTRIBUTES ( , "decodes escapes of a substring and returns the length of the result, which is not longer"));
+TYPEDEF_FUNC (size_t, mr_unquote_t, (mr_substr_t * /* src */, mr_substr_t * /* dst */), ATTRIBUTES ( , "decodes escapes of a substring into a buffer and returns the length of the result, which is not longer than the substring"));
 
 TYPEDEF_STRUCT (mr_ra_ptrdes_t, ATTRIBUTES ( , "mr_ptrdes_t resizable array"),
                 (mr_ptrdes_t *, ra, , "resizable array with descriptors of saved elements",

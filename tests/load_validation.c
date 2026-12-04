@@ -659,7 +659,7 @@ counting_calloc (const char * filename, const char * function, int line, size_t 
   return (saved_calloc (filename, function, line, count, size));
 }
 
-#define LOAD_QUOTED(METHOD) do {                                        \
+#define LOAD_QUOTED(METHOD) ({                                          \
     char * saved = MR_SAVE_ ## METHOD (quoted_t, &orig);                \
     ck_assert_msg (saved != NULL, "save failed for " #METHOD);          \
     static quoted_t x;                                                  \
@@ -679,7 +679,7 @@ counting_calloc (const char * filename, const char * function, int line, size_t 
     ck_assert_msg (2 == loader_allocations, "%ld allocations in the loader of " #METHOD, loader_allocations); \
     MR_FREE_RECURSIVELY (quoted_t, &x);                                 \
     MR_FREE (saved);                                                    \
-  } while (0)
+  })
 
 START_TEST (quoted_values_load) {
   /* values with escapes that are shorter and longer than a memory page */
@@ -768,7 +768,7 @@ escapes_doc (char * saved, char * content, size_t count)
   return (doc);
 }
 
-#define LOAD_ESCAPES(METHOD, CONTENT, DECODED) do {                     \
+#define LOAD_ESCAPES(METHOD, CONTENT, DECODED) ({                       \
     escapes_t orig = { .str = "MARK", };                                \
     char * plain = escapes_doc (MR_SAVE_ ## METHOD (escapes_t, &orig), "abcdefgh", ESCAPES_COUNT); \
     char * escaped = escapes_doc (MR_SAVE_ ## METHOD (escapes_t, &orig), CONTENT, ESCAPES_COUNT); \
@@ -792,7 +792,7 @@ escapes_doc (char * saved, char * content, size_t count)
     MR_FREE_RECURSIVELY (escapes_t, &x);                                \
     MR_FREE (plain);                                                    \
     MR_FREE (escaped);                                                  \
-  } while (0)
+  })
 
 START_TEST (escapes_load_in_linear_time) {
   /* a digit that follows an escape is not a part of it */
@@ -801,6 +801,42 @@ START_TEST (escapes_load_in_linear_time) {
   LOAD_ESCAPES (SCM, "\\x41;1", "A1");
   LOAD_ESCAPES (XML1, "&#x41;1", "A1");
   LOAD_ESCAPES (XML1, "&#65;1", "A1");
+} END_TEST
+#endif /* HAVE_BISON_FLEX */
+
+START_TEST (xml_unquote_stays_in_substring) {
+  /* the text after the substring completes an entity, which must not be read */
+  struct { char * text; size_t length; char * expected; } cases[] = {
+    { "&lt;", 1, "&" },
+    { "&lt;", 3, "&lt" },
+    { "&amp;", 4, "&amp" },
+    { "&#65;", 1, "&" },
+    { "&#65;", 4, "&#65" },
+    { "&#x41;", 2, "&#" },
+    { "&lt;", 4, "<" },
+    { "&#x41;", 6, "A" },
+  };
+  size_t i;
+  for (i = 0; i < sizeof (cases) / sizeof (cases[0]); ++i)
+    {
+      char out[16];
+      mr_substr_t src = { .str = cases[i].text, .length = cases[i].length, };
+      mr_substr_t dst = { .str = out, .length = sizeof (out), };
+      size_t length = xml_unquote_string (&src, &dst);
+      ck_assert_msg ((strlen (cases[i].expected) == length) && (0 == strcmp (out, cases[i].expected)),
+                     "%zu chars of %s decoded as %s", cases[i].length, cases[i].text, out);
+    }
+} END_TEST
+
+#ifdef HAVE_BISON_FLEX
+START_TEST (xml1_load_char_unknown_entity) {
+  quoted_limits_t x;
+  /* a string with an unknown entity is neither a char nor a number */
+  ASSERT_TEXT_LOAD_STATUS (XML1, quoted_limits_t, MR_FAILURE, "<?xml version=\"1.0\"?>\n<q><c>a&q</c></q>");
+  /* a single '&' is a char */
+  memset (&x, 0, sizeof (x));
+  ck_assert_msg (MR_SUCCESS == MR_LOAD_XML1 (quoted_limits_t, "<?xml version=\"1.0\"?>\n<q><c>&</c></q>", &x), "load failed");
+  ck_assert_msg ('&' == x.c, "wrong value loaded");
 } END_TEST
 #endif /* HAVE_BISON_FLEX */
 
@@ -831,8 +867,10 @@ MAIN_TEST_SUITE ((cinit_load_reference_index_is_not_node_index, "size of a refer
                  (cinit_load_sized_array, "size field of a loaded array must match the number of elements"),
                  (quoted_values_load, "values with escapes are decoded when they are loaded"),
                  (quoted_values_decoded_in_place, "values with escapes are limited by the destination")
+                 , (xml_unquote_stays_in_substring, "XML entities are not read beyond a substring")
 #ifdef HAVE_BISON_FLEX
                  , (unquote_functions_resolved, "unquote functions of the parsers are resolved by name")
                  , (escapes_load_in_linear_time, "time of a load does not grow quadratically with the number of escapes")
+                 , (xml1_load_char_unknown_entity, "a char with an unknown XML entity is rejected")
 #endif /* HAVE_BISON_FLEX */
                  );
