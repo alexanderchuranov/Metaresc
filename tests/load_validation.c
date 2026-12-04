@@ -720,7 +720,7 @@ START_TEST (quoted_values_decoded_in_place) {
 #ifdef HAVE_BISON_FLEX
 START_TEST (unquote_functions_resolved) {
   /* a parser sets the decoder of its strings, and the decoder is serialized by its name */
-  struct { mr_status_t (*load) (char *, mr_ra_ptrdes_t *); char * text; char * name; } parsers[] = {
+  struct { mr_status_t (*load) (char *, mr_ra_load_ptrdes_t *); char * text; char * name; } parsers[] = {
     { mr_cinit_load, "{}", "cinit_unquote_str" },
     { mr_json_load, "{}", "json_unquote_str" },
     { mr_scm_load, "()", "scm_unquote_str" },
@@ -730,14 +730,14 @@ START_TEST (unquote_functions_resolved) {
   mr_conf_init ();
   for (i = 0; i < sizeof (parsers) / sizeof (parsers[0]); ++i)
     {
-      mr_ra_ptrdes_t ptrs = {};
-      mr_add_ptr_to_list (&ptrs);
-      ck_assert_msg (MR_SUCCESS == parsers[i].load (parsers[i].text, &ptrs), "parse failed for %s", parsers[i].name);
-      ck_assert_msg ((ptrs.str == parsers[i].text) && (NULL != ptrs.unquote), "the parser did not set the string of %s", parsers[i].name);
-      const char * name = mr_serialize_func (ptrs.unquote);
+      mr_ra_load_ptrdes_t load = {};
+      mr_add_ptr_to_list (&load.ptrs);
+      ck_assert_msg (MR_SUCCESS == parsers[i].load (parsers[i].text, &load), "parse failed for %s", parsers[i].name);
+      ck_assert_msg ((load.str == parsers[i].text) && (NULL != load.unquote), "the parser did not set the string of %s", parsers[i].name);
+      const char * name = mr_serialize_func (load.unquote);
       ck_assert_msg ((NULL != name) && (0 == strcmp (name, parsers[i].name)),
                      "%s resolved as %s", parsers[i].name, name ? name : "NULL");
-      mr_free_load_values (&ptrs);
+      mr_free_load_values (&load.ptrs);
     }
 } END_TEST
 #endif /* HAVE_BISON_FLEX */

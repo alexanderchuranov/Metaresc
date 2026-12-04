@@ -644,7 +644,11 @@ TYPEDEF_STRUCT (mr_ra_ptrdes_t, ATTRIBUTES ( , "mr_ptrdes_t resizable array"),
                 (ssize_t, size, , "size of resizable array"),
                 VOID (ssize_t, alloc_size, , "allocated size of resizable array"),
                 (mr_idx_t, last_child, , "last added child index"),
-                (char *, str, , "string to parse"),
+                );
+
+TYPEDEF_STRUCT (mr_ra_load_ptrdes_t, ATTRIBUTES ( , "mr_ra_ptrdes_t extended with the data of a load"),
+                (mr_ra_ptrdes_t, ptrs, , "resizable array with descriptors of loaded elements"),
+                (char *, str, , "parsed string"),
                 (mr_unquote_t, unquote, , "decodes the substrings of the parsed string, NULL if they have no escapes"),
                 );
 
@@ -677,7 +681,7 @@ TYPEDEF_STRUCT (mr_lloc_t, ATTRIBUTES ( , "parser location"),
                 );
 
 TYPEDEF_STRUCT (mr_load_t, ATTRIBUTES ( , "Metaresc load parser data"),
-                (mr_ra_ptrdes_t *, ptrs, , "resizable array with mr_ptrdes_t"),
+                (mr_ra_load_ptrdes_t *, load, , "data of the load"),
                 (char *, str, , "parsed string"),
                 (char *, buf, , "parser internal buffer"),
                 (mr_lloc_t, lloc, , "current location of parser"),

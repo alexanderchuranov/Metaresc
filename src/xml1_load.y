@@ -54,8 +54,8 @@
 %initial-action {
   /* the nodes refer to substrings of the parsed string, which are decoded when they are loaded */
   mr_load_t * mr_load = MR_LOAD;
-  mr_load->ptrs->str = mr_load->str;
-  mr_load->ptrs->unquote = xml_unquote_string;
+  mr_load->load->str = mr_load->str;
+  mr_load->load->unquote = xml_unquote_string;
 }
 
 
@@ -97,17 +97,17 @@ tag: start_tag TOK_XML_OPEN_TAG properties TOK_XML_CLOSE_EMPTY_TAG {
     }
 
   $2.str[$2.length] = 0;
-  mr_load->ptrs->ra[mr_load->parent].fdp = mr_get_any_fd_by_name ($2.str, NULL);
-  if (NULL == mr_load->ptrs->ra[mr_load->parent].fdp)
+  mr_load->load->ptrs.ra[mr_load->parent].fdp = mr_get_any_fd_by_name ($2.str, NULL);
+  if (NULL == mr_load->load->ptrs.ra[mr_load->parent].fdp)
     {
       MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNKNOWN_FIELD_NAME, $2.str);
       YYERROR;
     }
 
-  mr_load->ptrs->ra[mr_load->parent].value_type = MR_VT_UNALLOCATED_STRING;
-  mr_load->ptrs->ra[mr_load->parent].vt_string = "";
+  mr_load->load->ptrs.ra[mr_load->parent].value_type = MR_VT_UNALLOCATED_STRING;
+  mr_load->load->ptrs.ra[mr_load->parent].vt_string = "";
   
-  mr_load->parent = mr_load->ptrs->ra[mr_load->parent].parent;
+  mr_load->parent = mr_load->load->ptrs.ra[mr_load->parent].parent;
  }
 | start_tag TOK_XML_OPEN_TAG properties TOK_XML_CONTENT nested_tags TOK_XML_CLOSE_TAG TOK_XML_CONTENT {
   mr_load_t * mr_load = MR_LOAD;
@@ -138,26 +138,26 @@ tag: start_tag TOK_XML_OPEN_TAG properties TOK_XML_CLOSE_EMPTY_TAG {
     }
 
   $2.str[$2.length] = 0;
-  mr_load->ptrs->ra[mr_load->parent].fdp = mr_get_any_fd_by_name ($2.str, NULL);
+  mr_load->load->ptrs.ra[mr_load->parent].fdp = mr_get_any_fd_by_name ($2.str, NULL);
   /* root node might have name that do not match any field registered in library */
-  if ((NULL == mr_load->ptrs->ra[mr_load->parent].fdp) && (mr_load->parent != 1))
+  if ((NULL == mr_load->load->ptrs.ra[mr_load->parent].fdp) && (mr_load->parent != 1))
     {
       MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNKNOWN_FIELD_NAME, $2.str);
       YYERROR;
     }
 
-  if (MR_SUCCESS != mr_load_set_substr (mr_load->ptrs, mr_load->parent, $4.str - mr_load->buf, $4.length))
+  if (MR_SUCCESS != mr_load_set_substr (&mr_load->load->ptrs, mr_load->parent, $4.str - mr_load->buf, $4.length))
     { YYERROR; }
 
-  mr_load->parent = mr_load->ptrs->ra[mr_load->parent].parent;
+  mr_load->parent = mr_load->load->ptrs.ra[mr_load->parent].parent;
  }
 
 start_tag: { 
   mr_load_t * mr_load = MR_LOAD; 
-  mr_idx_t idx = mr_add_ptr_to_list (mr_load->ptrs);
+  mr_idx_t idx = mr_add_ptr_to_list (&mr_load->load->ptrs);
   if (MR_NULL_IDX == idx)
     { YYERROR; }
-  if (MR_SUCCESS != mr_load_add_child (mr_load->ptrs, mr_load->parent, idx))
+  if (MR_SUCCESS != mr_load_add_child (&mr_load->load->ptrs, mr_load->parent, idx))
     { YYERROR; }
   mr_load->parent = idx;
   (void)mr_xml1_nerrs; /* workaround compiler warning: variable 'mr_xml1_nerrs' set but not used */
@@ -170,13 +170,13 @@ properties: | properties TOK_XML_WS TOK_XML_ID TOK_XML_ASSIGN TOK_XML_PROP_VALUE
   mr_status_t status = MR_SUCCESS;
 
   if (0 == mr_substrcmp (MR_REF_IDX, &$3))
-    status = load_idx (&$5, &mr_load->ptrs->ra[mr_load->parent].idx, &mr_load->ptrs->ra[mr_load->parent].flags, MR_IS_REFERENCED);
+    status = load_idx (&$5, &mr_load->load->ptrs.ra[mr_load->parent].idx, &mr_load->load->ptrs.ra[mr_load->parent].flags, MR_IS_REFERENCED);
   else if (0 == mr_substrcmp (MR_REF, &$3))
-    status = load_idx (&$5, &mr_load->ptrs->ra[mr_load->parent].first_child, &mr_load->ptrs->ra[mr_load->parent].flags, MR_IS_REFERENCE);
+    status = load_idx (&$5, &mr_load->load->ptrs.ra[mr_load->parent].first_child, &mr_load->load->ptrs.ra[mr_load->parent].flags, MR_IS_REFERENCE);
   else if (0 == mr_substrcmp (MR_REF_CONTENT, &$3))
-    status = load_idx (&$5, &mr_load->ptrs->ra[mr_load->parent].first_child, &mr_load->ptrs->ra[mr_load->parent].flags, MR_IS_CONTENT_REFERENCE);
+    status = load_idx (&$5, &mr_load->load->ptrs.ra[mr_load->parent].first_child, &mr_load->load->ptrs.ra[mr_load->parent].flags, MR_IS_CONTENT_REFERENCE);
   else if (0 == mr_substrcmp (MR_ISNULL, &$3))
-    mr_load->ptrs->ra[mr_load->parent].flags |= MR_IS_NULL;
+    mr_load->load->ptrs.ra[mr_load->parent].flags |= MR_IS_NULL;
 
   if (status != MR_SUCCESS)
     {

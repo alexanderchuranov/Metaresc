@@ -73,8 +73,8 @@
 %initial-action {
   /* the nodes refer to substrings of the parsed string, which are decoded when they are loaded */
   mr_load_t * mr_load = MR_LOAD;
-  mr_load->ptrs->str = mr_load->str;
-  mr_load->ptrs->unquote = cinit_unquote_str;
+  mr_load->load->str = mr_load->str;
+  mr_load->load->unquote = cinit_unquote_str;
 }
 
  /* generate include-file with symbols and types */
@@ -108,16 +108,16 @@
 
 cinit: start_node cinit_stmt {
   mr_load_t * mr_load = MR_LOAD;
-  mr_load->parent = mr_load->ptrs->ra[mr_load->parent].parent;
+  mr_load->parent = mr_load->load->ptrs.ra[mr_load->parent].parent;
   (void)mr_cinit_nerrs; /* workaround compiler warning variable: 'mr_cinit_nerrs' set but not used */
  }
 
 start_node: { 
   mr_load_t * mr_load = MR_LOAD; 
-  mr_idx_t idx = mr_add_ptr_to_list (mr_load->ptrs);
+  mr_idx_t idx = mr_add_ptr_to_list (&mr_load->load->ptrs);
   if (MR_NULL_IDX == idx)
     { YYERROR; }
-  if (MR_SUCCESS != mr_load_add_child (mr_load->ptrs, mr_load->parent, idx))
+  if (MR_SUCCESS != mr_load_add_child (&mr_load->load->ptrs, mr_load->parent, idx))
     { YYERROR; }
   mr_load->parent = idx;
 }
@@ -130,18 +130,18 @@ casted_value
     {
       if (0 == mr_substrcmp (MR_REF, &$1.id))
         {
-          if (MR_SUCCESS != mr_load_set_reference (mr_load->ptrs, mr_load->parent, $1.ivalue, MR_IS_REFERENCE))
+          if (MR_SUCCESS != mr_load_set_reference (&mr_load->load->ptrs, mr_load->parent, $1.ivalue, MR_IS_REFERENCE))
             { YYERROR; }
         }
       else if (0 == mr_substrcmp (MR_REF_CONTENT, &$1.id))
         {
-          if (MR_SUCCESS != mr_load_set_reference (mr_load->ptrs, mr_load->parent, $1.ivalue, MR_IS_CONTENT_REFERENCE))
+          if (MR_SUCCESS != mr_load_set_reference (&mr_load->load->ptrs, mr_load->parent, $1.ivalue, MR_IS_CONTENT_REFERENCE))
             { YYERROR; }
         }
       else if (0 == mr_substrcmp (MR_REF_IDX, &$1.id))
         {
-          mr_load->ptrs->ra[mr_load->parent].idx = $1.ivalue;
-          mr_load->ptrs->ra[mr_load->parent].flags |= MR_IS_REFERENCED;
+          mr_load->load->ptrs.ra[mr_load->parent].idx = $1.ivalue;
+          mr_load->load->ptrs.ra[mr_load->parent].flags |= MR_IS_REFERENCED;
         }
     }
 }
@@ -163,8 +163,8 @@ value
         }
       else
         {
-          mr_load->ptrs->ra[mr_load->parent].flags |= MR_IS_TYPED;
-          mr_load->ptrs->ra[mr_load->parent].fdp = &tdp->mr_ptr_fd; /* for mr_ptr_t union we get name of union member from type cast */
+          mr_load->load->ptrs.ra[mr_load->parent].flags |= MR_IS_TYPED;
+          mr_load->load->ptrs.ra[mr_load->parent].fdp = &tdp->mr_ptr_fd; /* for mr_ptr_t union we get name of union member from type cast */
         }
     }
 }
@@ -173,20 +173,20 @@ value:
 compaund
 | expr {
   mr_load_t * mr_load = MR_LOAD;
-  mr_status_t status = mr_value_to_mr_ptrdes (&mr_load->ptrs->ra[mr_load->parent], &$1, mr_load->ptrs->str);
+  mr_status_t status = mr_value_to_mr_ptrdes (&mr_load->load->ptrs.ra[mr_load->parent], &$1, mr_load->str);
   if (MR_SUCCESS != status)
     { YYERROR; }
 }
 | TOK_CINIT_STRING {
   mr_load_t * mr_load = MR_LOAD;
-  if (MR_SUCCESS != mr_load_set_substr (mr_load->ptrs, mr_load->parent, $1.str - mr_load->buf, $1.length))
+  if (MR_SUCCESS != mr_load_set_substr (&mr_load->load->ptrs, mr_load->parent, $1.str - mr_load->buf, $1.length))
     { YYERROR; }
 }
 | TOK_CINIT_NULL {
   mr_load_t * mr_load = MR_LOAD;
-  mr_load->ptrs->ra[mr_load->parent].flags |= MR_IS_NULL;
-  mr_load->ptrs->ra[mr_load->parent].value_type = MR_VT_INTPTR;
-  mr_load->ptrs->ra[mr_load->parent].vt_intptr = 0;
+  mr_load->load->ptrs.ra[mr_load->parent].flags |= MR_IS_NULL;
+  mr_load->load->ptrs.ra[mr_load->parent].value_type = MR_VT_INTPTR;
+  mr_load->load->ptrs.ra[mr_load->parent].vt_intptr = 0;
 }
 
 expr:
@@ -224,7 +224,7 @@ expr TOK_CINIT_PLUS expr { mr_value_add (&$$, &$1, &$3); }
 | TOK_CINIT_ID {
   mr_load_t * mr_load = MR_LOAD;
   $$.value_type = MR_VT_SUBSTR;
-  $$.vt_substr.str = &mr_load->ptrs->str[$1.str - mr_load->buf];
+  $$.vt_substr.str = &mr_load->str[$1.str - mr_load->buf];
   $$.vt_substr.length = $1.length;
 }
 
@@ -235,19 +235,19 @@ list: | list_element | list_element TOK_CINIT_COMMA list
 list_element: cinit
 | TOK_CINIT_DOT TOK_CINIT_ID TOK_CINIT_ASSIGN cinit {
   mr_load_t * mr_load = MR_LOAD;
-  mr_idx_t idx = mr_last_child_for_parent (mr_load->ptrs, mr_load->parent);
+  mr_idx_t idx = mr_last_child_for_parent (&mr_load->load->ptrs, mr_load->parent);
   if (MR_NULL_IDX == idx)
     {
       MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_INTERNAL_PARSER_ERROR);
       YYERROR;
     }
 
-  mr_td_t * tdp = mr_load->ptrs->ra[idx].fdp ? mr_load->ptrs->ra[idx].fdp->stype.tdp : NULL;
+  mr_td_t * tdp = mr_load->load->ptrs.ra[idx].fdp ? mr_load->load->ptrs.ra[idx].fdp->stype.tdp : NULL;
   char * type = tdp ? tdp->type.str : NULL;
   $2.str[$2.length] = 0;
-  mr_load->ptrs->ra[idx].fdp = mr_get_any_fd_by_name ($2.str, type);
+  mr_load->load->ptrs.ra[idx].fdp = mr_get_any_fd_by_name ($2.str, type);
 
-  if (NULL == mr_load->ptrs->ra[idx].fdp)
+  if (NULL == mr_load->load->ptrs.ra[idx].fdp)
     {
       MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNKNOWN_FIELD_NAME, $2.str);
       YYERROR;

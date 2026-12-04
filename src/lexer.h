@@ -101,15 +101,15 @@ static inline void mr_get_id (mr_substr_t * substr, char * start)
 #define YYMAXDEPTH ((unsigned)-1)
 
 /*
-  Defines mr_status_t mr_<METHOD>_load (char * str, mr_ra_ptrdes_t * ptrs)
+  Defines mr_status_t mr_<METHOD>_load (char * str, mr_ra_load_ptrdes_t * load)
   that parses a text with the flex/bison parser of METHOD into node descriptors.
   On failure the parsed values are freed. It returns MR_SUCCESS or MR_FAILURE.
 */
 #define MR_LOAD_FUNC(METHOD)						\
-  mr_status_t mr_ ## METHOD ## _load (char * str, mr_ra_ptrdes_t * ptrs) { \
+  mr_status_t mr_ ## METHOD ## _load (char * str, mr_ra_load_ptrdes_t * load) { \
     mr_status_t status = MR_FAILURE;					\
     yyscan_t scanner;							\
-    mr_load_t mr_load = { .lloc.lineno = 1, .ptrs = ptrs, .str = str }; \
+    mr_load_t mr_load = { .lloc.lineno = 1, .load = load, .str = str }; \
     if (NULL == str)							\
       {									\
         MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNEXPECTED_NULL_POINTER);	\
@@ -121,7 +121,7 @@ static inline void mr_get_id (mr_substr_t * substr, char * start)
       if (0 == mr_ ## METHOD ## _parse (scanner))			\
         status = MR_SUCCESS;						\
     if (status != MR_SUCCESS)						\
-      mr_free_load_values (ptrs);					\
+      mr_free_load_values (&load->ptrs);                                \
     mr_ ## METHOD ## _lex_destroy (scanner);				\
     return (status);							\
   }

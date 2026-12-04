@@ -1186,7 +1186,7 @@
 #define MR_LOAD_XML2_NODE_ARGS3_(MR_TYPE_NAME, XML, D_PTR) ({		\
       __typeof__ (&*(D_PTR)) _dst_ = (D_PTR);				\
       mr_status_t __status__ = MR_FAILURE;				\
-      mr_ra_ptrdes_t __ptrs__ = {};					\
+      mr_ra_load_ptrdes_t __load__ = {};                                \
       mr_fd_t __fd__ =							\
         {								\
           .stype.type = MR_TYPE_NAME,					\
@@ -1204,13 +1204,13 @@
       else								\
         {								\
           mr_detect_type (&__fd__);					\
-          mr_add_ptr_to_list (&__ptrs__);				\
-          if (__ptrs__.ra)						\
+          mr_add_ptr_to_list (&__load__.ptrs);                          \
+          if (__load__.ptrs.ra)                                         \
             {								\
-              mr_idx_t __idx__ = mr_xml2_load (__xml__, &__ptrs__);	\
+              mr_idx_t __idx__ = mr_xml2_load (__xml__, &__load__.ptrs); \
               if (__idx__ != MR_NULL_IDX)				\
-                __status__ = mr_load (_dst_, &__fd__, __idx__, &__ptrs__); \
-              mr_free_load_values (&__ptrs__);				\
+                __status__ = mr_load (_dst_, &__fd__, __idx__, &__load__); \
+              mr_free_load_values (&__load__.ptrs);                     \
             }								\
         }								\
       __status__;							\
@@ -1272,15 +1272,15 @@
         MR_LOAD_METHOD_ARGS4_ (METHOD, #MR_TYPE_NAME, STR, D_PTR); }))
 
 #define MR_LOAD_METHOD_ARGS4_(METHOD, MR_TYPE_NAME, STR, D_PTR) ({	\
-      mr_ra_ptrdes_t _ptrs_ = {};					\
+      mr_ra_load_ptrdes_t _load_ = {};                                  \
       __typeof__ (&*(D_PTR)) _dst_ = (D_PTR);				\
       memset (_dst_, 0, sizeof (*_dst_));				\
       mr_conf_init ();							\
-      mr_add_ptr_to_list (&_ptrs_);					\
+      mr_add_ptr_to_list (&_load_.ptrs);                                \
       mr_status_t _status_ = MR_FAILURE;                                \
-      if (_ptrs_.ra)							\
+      if (_load_.ptrs.ra)                                               \
         {								\
-          _status_ = METHOD ((STR), &_ptrs_);				\
+          _status_ = METHOD ((STR), &_load_);                           \
           if (MR_SUCCESS == _status_)					\
             {								\
               mr_fd_t _fd_ =						\
@@ -1291,9 +1291,9 @@
                   .stype.size = sizeof (*_dst_),                        \
                 };							\
               mr_detect_type (&_fd_);					\
-              _status_ = mr_load (_dst_, &_fd_, 1, &_ptrs_);		\
+              _status_ = mr_load (_dst_, &_fd_, 1, &_load_);            \
             }								\
-          mr_free_load_values (&_ptrs_);                                \
+          mr_free_load_values (&_load_.ptrs);                           \
         }								\
       _status_;								\
     })
@@ -1505,14 +1505,14 @@ extern char * mr_read_xml_doc (FILE * fd);
 extern mr_ptrdes_t * mr_save (void * data, mr_fd_t * fdp);
 extern void mr_reorder_strings (mr_ptrdes_t * ptrs);
 extern void mr_free_load_values (mr_ra_ptrdes_t * ptrs);
-extern mr_status_t mr_load (void * data, mr_fd_t * fdp, mr_idx_t idx, mr_ra_ptrdes_t * ptrs);
+extern mr_status_t mr_load (void * data, mr_fd_t * fdp, mr_idx_t idx, mr_ra_load_ptrdes_t * load);
 #ifdef HAVE_LIBXML2
 extern xmlDocPtr mr_xml2_save (mr_ptrdes_t * ptrs);
 extern mr_idx_t mr_xml2_load (xmlNodePtr, mr_ra_ptrdes_t * ptrs);
 #endif /* HAVE_LIBXML2 */
 #ifdef HAVE_LIBYAML
 extern char * mr_yaml_save (mr_ptrdes_t * ptrs);
-extern mr_status_t mr_yaml_load (char * str, mr_ra_ptrdes_t * ptrs);
+extern mr_status_t mr_yaml_load (char * str, mr_ra_load_ptrdes_t * load);
 #endif /* HAVE_LIBYAML */
 #ifdef HAVE_RPC_TYPES_H
 extern mr_status_t mr_xdr_save (XDR * xdrs, mr_ptrdes_t * ptrs);
@@ -1526,10 +1526,10 @@ extern char * mr_json_save (mr_ptrdes_t * ptrs);
 extern char * mr_scm_save (mr_ptrdes_t * ptrs);
 
 #ifdef HAVE_BISON_FLEX
-extern mr_status_t mr_xml1_load (char * str, mr_ra_ptrdes_t * ptrs);
-extern mr_status_t mr_cinit_load (char * str, mr_ra_ptrdes_t * ptrs);
-extern mr_status_t mr_json_load (char * str, mr_ra_ptrdes_t * ptrs);
-extern mr_status_t mr_scm_load (char * str, mr_ra_ptrdes_t * ptrs);
+extern mr_status_t mr_xml1_load (char * str, mr_ra_load_ptrdes_t * load);
+extern mr_status_t mr_cinit_load (char * str, mr_ra_load_ptrdes_t * load);
+extern mr_status_t mr_json_load (char * str, mr_ra_load_ptrdes_t * load);
+extern mr_status_t mr_scm_load (char * str, mr_ra_load_ptrdes_t * load);
 /* unquote functions of the parsers, public to be resolved by dladdr */
 extern size_t cinit_unquote_str (mr_substr_t * src, mr_substr_t * dst);
 extern size_t json_unquote_str (mr_substr_t * src, mr_substr_t * dst);

@@ -19,7 +19,7 @@
 #include <mr_load.h>
 #include <mr_value.h>
 
-TYPEDEF_FUNC (mr_status_t, mr_load_handler_t, (mr_idx_t /* idx */, mr_ra_ptrdes_t * /* ptrs */));
+TYPEDEF_FUNC (mr_status_t, mr_load_handler_t, (mr_idx_t /* idx */, mr_ra_load_ptrdes_t * /* load */));
 
 /**
  * Frees memory that was allocated by the loader for pointers and strings.
@@ -485,17 +485,17 @@ mr_substr_copy (mr_substr_t * src, mr_substr_t * dst)
 /**
  * Decodes the substring of a node into a buffer.
  * @param ptrdes node with a substring value
- * @param ptrs array with descriptors of loaded data
+ * @param load descriptors of loaded data and the parsed string
  * @param dst buffer of the result
  * @param dst_size size of the buffer
  * @return length of the whole result, which is not longer than the substring
  */
 static size_t
-mr_decode_substr (mr_ptrdes_t * ptrdes, mr_ra_ptrdes_t * ptrs, char * dst, size_t dst_size)
+mr_decode_substr (mr_ptrdes_t * ptrdes, mr_ra_load_ptrdes_t * load, char * dst, size_t dst_size)
 {
-  mr_substr_t src = { .str = &ptrs->str[ptrdes->vt_substr_pos.offset], .length = ptrdes->vt_substr_pos.length, };
+  mr_substr_t src = { .str = &load->str[ptrdes->vt_substr_pos.offset], .length = ptrdes->vt_substr_pos.length, };
   mr_substr_t dst_substr = { .str = dst, .length = dst_size, };
-  mr_unquote_t unquote = ptrs->unquote ? ptrs->unquote : mr_substr_copy;
+  mr_unquote_t unquote = load->unquote ? load->unquote : mr_substr_copy;
   return (unquote (&src, &dst_substr));
 }
 
@@ -505,15 +505,15 @@ mr_decode_substr (mr_ptrdes_t * ptrdes, mr_ra_ptrdes_t * ptrs, char * dst, size_
  * @param mr_value receives the value
  * @param value_type requested type of the value
  * @param ptrdes node
- * @param ptrs array with descriptors of loaded data
+ * @param load descriptors of loaded data and the parsed string
  * @return status
  */
 static mr_status_t
-mr_load_cast (mr_value_t * mr_value, mr_value_type_t value_type, mr_ptrdes_t * ptrdes, mr_ra_ptrdes_t * ptrs)
+mr_load_cast (mr_value_t * mr_value, mr_value_type_t value_type, mr_ptrdes_t * ptrdes, mr_ra_load_ptrdes_t * load)
 {
-  if ((MR_VT_SUBSTR_POS != ptrdes->value_type) || (NULL == ptrs->str))
+  if ((MR_VT_SUBSTR_POS != ptrdes->value_type) || (NULL == load->str))
     {
-      if (MR_SUCCESS != mr_ptrdes_to_mr_value (mr_value, ptrdes, ptrs->str))
+      if (MR_SUCCESS != mr_ptrdes_to_mr_value (mr_value, ptrdes, load->str))
         return (MR_FAILURE);
       return (mr_value_cast (value_type, mr_value));
     }
@@ -532,7 +532,7 @@ mr_load_cast (mr_value_t * mr_value, mr_value_type_t value_type, mr_ptrdes_t * p
         }
     }
 
-  mr_decode_substr (ptrdes, ptrs, str, size);
+  mr_decode_substr (ptrdes, load, str, size);
   memset (mr_value, 0, sizeof (*mr_value));
   mr_value->value_type = MR_VT_UNALLOCATED_STRING;
   mr_value->vt_string = str;
@@ -546,11 +546,11 @@ mr_load_cast (mr_value_t * mr_value, mr_value_type_t value_type, mr_ptrdes_t * p
 /**
  * MR_NONE load handler (dummy)
  * @param idx node index
- * @param ptrs array with descriptors of loaded data
+ * @param load descriptors of loaded data and the parsed string
  * @return MR_SUCCESS or MR_FAILURE
  */
 static mr_status_t
-mr_load_none (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
+mr_load_none (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
 {
   return (MR_SUCCESS);
 }
@@ -577,16 +577,17 @@ mr_int_fits (mr_intmax_t value, size_t size)
 /**
  * MR_INTEGER load handler
  * @param idx node index
- * @param ptrs array with descriptors of loaded data
+ * @param load descriptors of loaded data and the parsed string
  * @return MR_SUCCESS or MR_FAILURE
  */
 mr_status_t
-mr_load_integer (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
+mr_load_integer (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
 {
+  mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
   mr_value_t mr_value;
 
-  if (MR_SUCCESS != mr_load_cast (&mr_value, MR_VT_INTMAX, ptrdes, ptrs))
+  if (MR_SUCCESS != mr_load_cast (&mr_value, MR_VT_INTMAX, ptrdes, load))
     return (MR_FAILURE);
 
   switch (ptrdes->mr_type)
@@ -661,12 +662,13 @@ mr_get_func (void ** dst, char * func_name)
 /**
  * MR_FUNC load handler
  * @param idx node index
- * @param ptrs array with descriptors of loaded data
+ * @param load descriptors of loaded data and the parsed string
  * @return MR_SUCCESS or MR_FAILURE
  */
 mr_status_t
-mr_load_func (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
+mr_load_func (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
 {
+  mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_status_t status = MR_SUCCESS;
   mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
 
@@ -686,7 +688,7 @@ mr_load_func (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
       case MR_VT_SUBSTR_POS:
         {
           char buf[1 << 6];
-          size_t length = ptrs->str ? mr_decode_substr (ptrdes, ptrs, buf, sizeof (buf)) : 0;
+          size_t length = load->str ? mr_decode_substr (ptrdes, load, buf, sizeof (buf)) : 0;
 
           buf[(length < sizeof (buf)) ? length : sizeof (buf) - 1] = 0;
 
@@ -724,17 +726,18 @@ mr_load_func (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
  * MR_BITFIELD load handler. Load int from string and save it to
  * bit shifted field.
  * @param idx node index
- * @param ptrs array with descriptors of loaded data
+ * @param load descriptors of loaded data and the parsed string
  * @return MR_SUCCESS or MR_FAILURE
  */
 static mr_status_t
-mr_load_bitfield (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
+mr_load_bitfield (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
 {
+  mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
   mr_uintmax_t value;
   mr_value_t mr_value;
 
-  if (MR_SUCCESS != mr_load_cast (&mr_value, MR_VT_INTMAX, ptrdes, ptrs))
+  if (MR_SUCCESS != mr_load_cast (&mr_value, MR_VT_INTMAX, ptrdes, load))
     return (MR_FAILURE);
 
   value = mr_value.vt_intmax;
@@ -745,16 +748,17 @@ mr_load_bitfield (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
  * Loads a floating point node: casts the parsed value to long double and
  * stores it as float, double or long double.
  * @param idx index of the node
- * @param ptrs array with descriptors of loaded data
+ * @param load descriptors of loaded data and the parsed string
  * @return status
  */
 static mr_status_t
-mr_load_float (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
+mr_load_float (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
 {
+  mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
   mr_value_t mr_value;
 
-  if (MR_SUCCESS != mr_load_cast (&mr_value, MR_VT_LONG_DOUBLE, ptrdes, ptrs))
+  if (MR_SUCCESS != mr_load_cast (&mr_value, MR_VT_LONG_DOUBLE, ptrdes, load))
     return (MR_FAILURE);
 
   switch (ptrdes->mr_type)
@@ -773,16 +777,17 @@ mr_load_float (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
  * Loads a complex node: casts the parsed value to complex long double and
  * stores it with the precision of the field.
  * @param idx index of the node
- * @param ptrs array with descriptors of loaded data
+ * @param load descriptors of loaded data and the parsed string
  * @return status
  */
 static mr_status_t
-mr_load_complex (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
+mr_load_complex (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
 {
+  mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
   mr_value_t mr_value;
 
-  if (MR_SUCCESS != mr_load_cast (&mr_value, MR_VT_COMPLEX_LONG_DOUBLE, ptrdes, ptrs))
+  if (MR_SUCCESS != mr_load_cast (&mr_value, MR_VT_COMPLEX_LONG_DOUBLE, ptrdes, load))
     return (MR_FAILURE);
 
   switch (ptrdes->mr_type)
@@ -800,12 +805,13 @@ mr_load_complex (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
 /**
  * MR_CHAR load handler. Handles nonprint characters in octal format.
  * @param idx node index
- * @param ptrs array with descriptors of loaded data
+ * @param load descriptors of loaded data and the parsed string
  * @return MR_SUCCESS or MR_FAILURE
  */
 static mr_status_t
-mr_load_char (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
+mr_load_char (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
 {
+  mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_status_t status = MR_SUCCESS;
   mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
   
@@ -814,7 +820,7 @@ mr_load_char (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
     case MR_VT_SUBSTR_POS:
       {
         char buf[1 << 8];
-        size_t length = ptrs->str ? mr_decode_substr (ptrdes, ptrs, buf, sizeof (buf)) : 0;
+        size_t length = load->str ? mr_decode_substr (ptrdes, load, buf, sizeof (buf)) : 0;
         unsigned char * u = (unsigned char *)buf;
 
         if (length == 0)
@@ -831,7 +837,7 @@ mr_load_char (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
           {
             /* escapes that are not a single char may be a number */
             mr_value_t mr_value;
-            if (MR_SUCCESS != mr_load_cast (&mr_value, MR_VT_INTMAX, ptrdes, ptrs))
+            if (MR_SUCCESS != mr_load_cast (&mr_value, MR_VT_INTMAX, ptrdes, load))
               return (MR_FAILURE);
             *(char*)ptrdes->data.ptr = mr_value.vt_intmax;
           }
@@ -879,7 +885,7 @@ mr_load_char (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
     default:
       {
         mr_value_t mr_value;
-        if (MR_SUCCESS != mr_load_cast (&mr_value, MR_VT_INTMAX, ptrdes, ptrs))
+        if (MR_SUCCESS != mr_load_cast (&mr_value, MR_VT_INTMAX, ptrdes, load))
           return (MR_FAILURE);
         *(char*)ptrdes->data.ptr = mr_value.vt_intmax;
         break;
@@ -913,12 +919,13 @@ mr_load_string_reference (mr_ptrdes_t * ptrdes, mr_intmax_t value)
 /**
  * MR_STRING load handler. Allocate memory for a string.
  * @param idx node index
- * @param ptrs array with descriptors of loaded data
+ * @param load descriptors of loaded data and the parsed string
  * @return MR_SUCCESS or MR_FAILURE
  */
 static mr_status_t
-mr_load_string (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
+mr_load_string (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
 {
+  mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_status_t status = MR_SUCCESS;
   mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
   
@@ -931,7 +938,7 @@ mr_load_string (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
           /* the decoded string is not longer than the substring */
           *(char**)ptrdes->data.ptr = MR_CALLOC (1, ptrdes->vt_substr_pos.length + sizeof (char));
           if (*(char**)ptrdes->data.ptr)
-            mr_decode_substr (ptrdes, ptrs, *(char**)ptrdes->data.ptr, ptrdes->vt_substr_pos.length + sizeof (char));
+            mr_decode_substr (ptrdes, load, *(char**)ptrdes->data.ptr, ptrdes->vt_substr_pos.length + sizeof (char));
           else
             {
               MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);
@@ -1035,12 +1042,13 @@ mr_get_char_array (mr_idx_t idx, mr_ra_ptrdes_t * ptrs, mr_substr_t * substr, mr
  * MR_CHAR_ARRAY load handler.
  * Save string in place (truncate string if needed).
  * @param idx node index
- * @param ptrs array with descriptors of loaded data
+ * @param load descriptors of loaded data and the parsed string
  * @return MR_SUCCESS or MR_FAILURE
  */
 static mr_status_t
-mr_load_char_array (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
+mr_load_char_array (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
 {
+  mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
   mr_status_t status = MR_SUCCESS;
 
@@ -1052,8 +1060,8 @@ mr_load_char_array (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
     {
     case MR_VT_SUBSTR_POS:
       {
-        mr_substr_t substr = { .str = &ptrs->str[ptrdes->vt_substr_pos.offset], .length = ptrdes->vt_substr_pos.length, };
-        status = mr_get_char_array (idx, ptrs, &substr, ptrs->unquote ? ptrs->unquote : mr_substr_copy);
+        mr_substr_t substr = { .str = &load->str[ptrdes->vt_substr_pos.offset], .length = ptrdes->vt_substr_pos.length, };
+        status = mr_get_char_array (idx, ptrs, &substr, load->unquote ? load->unquote : mr_substr_copy);
       }
       break;
 
@@ -1153,12 +1161,13 @@ mr_node_owns_memory (mr_ra_ptrdes_t * ptrs, mr_idx_t root)
  * MR_STRUCT load handler.
  * Save content of subnodes to structure fileds.
  * @param idx node index
- * @param ptrs array with descriptors of loaded data
+ * @param load descriptors of loaded data and the parsed string
  * @return MR_SUCCESS or MR_FAILURE
  */
 static mr_status_t
-mr_load_struct (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
+mr_load_struct (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
 {
+  mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_fd_t * fdp = NULL;
   char * data = ptrs->ra[idx].data.ptr;
   mr_idx_t first_child = ptrs->ra[idx].first_child;
@@ -1240,7 +1249,7 @@ mr_load_struct (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
         && (next != MR_NULL_IDX) && (NULL == ptrs->ra[next].fdp);
 
       /* recursively load subnode */
-      status = mr_load (&data[fdp->offset], fdp, idx, ptrs);
+      status = mr_load (&data[fdp->offset], fdp, idx, load);
 
       if (placeholder && (MR_SUCCESS == status) && (ptrs->ra[next].fdp == fdp))
         {
@@ -1256,12 +1265,13 @@ mr_load_struct (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
  * MR_ARRAY load handler.
  * Save content of subnodes to array elements.
  * @param idx node index
- * @param ptrs array with descriptors of loaded data
+ * @param load descriptors of loaded data and the parsed string
  * @return MR_SUCCESS or MR_FAILURE
  */
 static mr_status_t
-mr_load_array (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
+mr_load_array (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
 {
+  mr_ra_ptrdes_t * ptrs = &load->ptrs;
   char * data = ptrs->ra[idx].data.ptr;
   mr_fd_t fd_ = *ptrs->ra[idx].fdp;
   mr_status_t status = MR_SUCCESS;
@@ -1311,7 +1321,7 @@ mr_load_array (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
           return (MR_FAILURE);
         }
       /* load recursively */
-      status = mr_load (&data[i++ * fd_.stype.size], &fd_, idx, ptrs);
+      status = mr_load (&data[i++ * fd_.stype.size], &fd_, idx, load);
       if (status != MR_SUCCESS)
         break;
     }
@@ -1702,12 +1712,13 @@ mr_validate_load (mr_ra_ptrdes_t * ptrs)
  * A pointer whose value is a reference index is marked as a reference
  * and is set later by mr_set_crossrefs.
  * @param idx node index
- * @param ptrs array with descriptors of loaded data
+ * @param load descriptors of loaded data and the parsed string
  * @return MR_SUCCESS or MR_FAILURE
  */
 static mr_status_t
-mr_load_pointer_postponed (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
+mr_load_pointer_postponed (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
 {
+  mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_status_t status = MR_SUCCESS;
   mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
   char ** data = ptrs->ra[idx].data.ptr;
@@ -1776,7 +1787,7 @@ mr_load_pointer_postponed (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
   /* load recursively */
   mr_idx_t i = 0;
   for (node = ptrs->ra[idx].first_child; (MR_SUCCESS == status) && (node != MR_NULL_IDX); node = ptrs->ra[node].next)
-    status = mr_load (*data + i++ * fd_.stype.size, &fd_, node, ptrs); /* mr_load sets MR_SIZE of the element */
+    status = mr_load (*data + i++ * fd_.stype.size, &fd_, node, load); /* mr_load sets MR_SIZE of the element */
 
   ptrs->ra[idx].MR_SIZE = count * fd_.stype.size;
   
@@ -1787,12 +1798,13 @@ mr_load_pointer_postponed (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
  * MR_ANON_UNION load handler.
  * Load anonymous union
  * @param idx node index
- * @param ptrs array with descriptors of loaded data
+ * @param load descriptors of loaded data and the parsed string
  * @return MR_SUCCESS or MR_FAILURE
  */
 static mr_status_t
-mr_load_anon_union (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
+mr_load_anon_union (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
 {
+  mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
 
   /*
@@ -1811,7 +1823,7 @@ mr_load_anon_union (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
         ptrs->ra[ptrdes->next].fdp = ptrdes->fdp;
         return (MR_SUCCESS); /* now next node has a name and will be loaded by top level procedure */
       }
-  return (mr_load_struct (idx, ptrs));
+  return (mr_load_struct (idx, load));
 }
 
 /**
@@ -1860,13 +1872,14 @@ static mr_load_handler_t mr_load_handler[MR_TYPE_LAST] =
  * @param data pointer on place to save data
  * @param fdp field descriptor
  * @param idx node index
- * @param ptrs array with descriptors of loaded data
+ * @param load descriptors of loaded data and the parsed string
  * @return MR_SUCCESS or MR_FAILURE
  */
 mr_status_t
-mr_load (void * data, mr_fd_t * fdp, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
+mr_load (void * data, mr_fd_t * fdp, mr_idx_t idx, mr_ra_load_ptrdes_t * load)
 {
   mr_status_t status = MR_FAILURE;
+  mr_ra_ptrdes_t * ptrs = &load->ptrs;
 
   if (NULL == data)
     {
@@ -1921,7 +1934,7 @@ mr_load (void * data, mr_fd_t * fdp, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
     load_handler = mr_load_handler[fdp->stype.mr_type];
 
   if (load_handler != NULL)
-    status = load_handler (idx, ptrs);
+    status = load_handler (idx, load);
   else
     MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNSUPPORTED_NODE_TYPE, fdp->stype.mr_type);
 
@@ -1932,7 +1945,7 @@ mr_load (void * data, mr_fd_t * fdp, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
 
       for (i = 0; (MR_SUCCESS == status) && (i < count); ++i)
         if (MR_TYPE_POINTER == ptrs->ra[i].mr_type)
-          status = mr_load_pointer_postponed (i, ptrs);
+          status = mr_load_pointer_postponed (i, load);
       
       if (MR_SUCCESS == status)
         status = mr_set_crossrefs (ptrs);

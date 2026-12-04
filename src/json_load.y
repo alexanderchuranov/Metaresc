@@ -86,8 +86,8 @@
 %initial-action {
   /* the nodes refer to substrings of the parsed string, which are decoded when they are loaded */
   mr_load_t * mr_load = MR_LOAD;
-  mr_load->ptrs->str = mr_load->str;
-  mr_load->ptrs->unquote = json_unquote_str;
+  mr_load->load->str = mr_load->str;
+  mr_load->load->unquote = json_unquote_str;
 }
 
  /* generate include-file with symbols and types */
@@ -112,38 +112,38 @@ json: element
 
 element: start_node value {
   mr_load_t * mr_load = MR_LOAD;
-  mr_load->parent = mr_load->ptrs->ra[mr_load->parent].parent;
+  mr_load->parent = mr_load->load->ptrs.ra[mr_load->parent].parent;
   (void)mr_json_nerrs; /* workaround compiler warning: variable 'mr_json_nerrs' set but not used */
  }
 
 start_node: { 
   mr_load_t * mr_load = MR_LOAD; 
-  mr_idx_t idx = mr_add_ptr_to_list (mr_load->ptrs);
+  mr_idx_t idx = mr_add_ptr_to_list (&mr_load->load->ptrs);
   if (MR_NULL_IDX == idx)
     { YYERROR; }
-  if (MR_SUCCESS != mr_load_add_child (mr_load->ptrs, mr_load->parent, idx))
+  if (MR_SUCCESS != mr_load_add_child (&mr_load->load->ptrs, mr_load->parent, idx))
     { YYERROR; }
   mr_load->parent = idx;
-  mr_load->ptrs->ra[idx].idx = idx;
+  mr_load->load->ptrs.ra[idx].idx = idx;
 }
 
 value: object | array
 | TOK_JSON_STRING {
   mr_load_t * mr_load = MR_LOAD;
-  if (MR_SUCCESS != mr_load_set_substr (mr_load->ptrs, mr_load->parent, $1.str - mr_load->buf, $1.length))
+  if (MR_SUCCESS != mr_load_set_substr (&mr_load->load->ptrs, mr_load->parent, $1.str - mr_load->buf, $1.length))
     { YYERROR; }
  }
 | TOK_JSON_NUMBER {
   mr_load_t * mr_load = MR_LOAD;
-  mr_status_t status = mr_value_to_mr_ptrdes (&mr_load->ptrs->ra[mr_load->parent], &$1, mr_load->ptrs->str);
+  mr_status_t status = mr_value_to_mr_ptrdes (&mr_load->load->ptrs.ra[mr_load->parent], &$1, mr_load->str);
   if (MR_SUCCESS != status)
     { YYERROR; }
  }
 | TOK_JSON_NULL {
   mr_load_t * mr_load = MR_LOAD;
-  mr_load->ptrs->ra[mr_load->parent].flags |= MR_IS_NULL;
-  mr_load->ptrs->ra[mr_load->parent].value_type = MR_VT_INTPTR;
-  mr_load->ptrs->ra[mr_load->parent].vt_intptr = 0;
+  mr_load->load->ptrs.ra[mr_load->parent].flags |= MR_IS_NULL;
+  mr_load->load->ptrs.ra[mr_load->parent].value_type = MR_VT_INTPTR;
+  mr_load->load->ptrs.ra[mr_load->parent].vt_intptr = 0;
  }
 
 object: TOK_JSON_LBRACE TOK_JSON_RBRACE
@@ -153,7 +153,7 @@ members: member | member TOK_JSON_COMMA members
 
 member: TOK_JSON_STRING TOK_JSON_SEMICOLON element {
   mr_load_t * mr_load = MR_LOAD;
-  mr_idx_t idx = mr_last_child_for_parent (mr_load->ptrs, mr_load->parent);
+  mr_idx_t idx = mr_last_child_for_parent (&mr_load->load->ptrs, mr_load->parent);
   if (MR_NULL_IDX == idx)
     {
       MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_INTERNAL_PARSER_ERROR);
@@ -161,8 +161,8 @@ member: TOK_JSON_STRING TOK_JSON_SEMICOLON element {
     }
 
   $1.str[$1.length] = 0;
-  mr_load->ptrs->ra[idx].fdp = mr_get_any_fd_by_name ($1.str, NULL);
-  if (NULL == mr_load->ptrs->ra[idx].fdp)
+  mr_load->load->ptrs.ra[idx].fdp = mr_get_any_fd_by_name ($1.str, NULL);
+  if (NULL == mr_load->load->ptrs.ra[idx].fdp)
     {
       MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNKNOWN_FIELD_NAME, $1.str);
       YYERROR;

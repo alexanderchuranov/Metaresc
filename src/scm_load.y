@@ -77,8 +77,8 @@
 %initial-action {
   /* the nodes refer to substrings of the parsed string, which are decoded when they are loaded */
   mr_load_t * mr_load = MR_LOAD;
-  mr_load->ptrs->str = mr_load->str;
-  mr_load->ptrs->unquote = scm_unquote_str;
+  mr_load->load->str = mr_load->str;
+  mr_load->load->unquote = scm_unquote_str;
 }
 
  /* generate include-file with symbols and types */
@@ -108,16 +108,16 @@ ws_scm_ws: ws scm ws
 
 scm: start_node scm_stmt {
   mr_load_t * mr_load = MR_LOAD;
-  mr_load->parent = mr_load->ptrs->ra[mr_load->parent].parent;
+  mr_load->parent = mr_load->load->ptrs.ra[mr_load->parent].parent;
   (void)mr_scm_nerrs; /* workaround compiler warning: variable 'mr_scm_nerrs' set but not used */
  }
 
 start_node: { 
   mr_load_t * mr_load = MR_LOAD; 
-  mr_idx_t idx = mr_add_ptr_to_list (mr_load->ptrs);
+  mr_idx_t idx = mr_add_ptr_to_list (&mr_load->load->ptrs);
   if (MR_NULL_IDX == idx)
     { YYERROR; }
-  if (MR_SUCCESS != mr_load_add_child (mr_load->ptrs, mr_load->parent, idx))
+  if (MR_SUCCESS != mr_load_add_child (&mr_load->load->ptrs, mr_load->parent, idx))
     { YYERROR; }
   mr_load->parent = idx;
 }
@@ -130,18 +130,18 @@ value
     {
       if (0 == mr_substrcmp (MR_REF, &$1.id))
         {
-          if (MR_SUCCESS != mr_load_set_reference (mr_load->ptrs, mr_load->parent, $1.ivalue, MR_IS_REFERENCE))
+          if (MR_SUCCESS != mr_load_set_reference (&mr_load->load->ptrs, mr_load->parent, $1.ivalue, MR_IS_REFERENCE))
             { YYERROR; }
         }
       else if (0 == mr_substrcmp (MR_REF_CONTENT, &$1.id))
         {
-          if (MR_SUCCESS != mr_load_set_reference (mr_load->ptrs, mr_load->parent, $1.ivalue, MR_IS_CONTENT_REFERENCE))
+          if (MR_SUCCESS != mr_load_set_reference (&mr_load->load->ptrs, mr_load->parent, $1.ivalue, MR_IS_CONTENT_REFERENCE))
             { YYERROR; }
         }
       else if (0 == mr_substrcmp (MR_REF_IDX, &$1.id))
         {
-          mr_load->ptrs->ra[mr_load->parent].idx = $1.ivalue;
-          mr_load->ptrs->ra[mr_load->parent].flags |= MR_IS_REFERENCED;
+          mr_load->load->ptrs.ra[mr_load->parent].idx = $1.ivalue;
+          mr_load->load->ptrs.ra[mr_load->parent].flags |= MR_IS_REFERENCED;
         }
     }
 }
@@ -151,26 +151,26 @@ compaund
 | named_node
 | TOK_SCM_CHAR {
   mr_load_t * mr_load = MR_LOAD;
-  mr_status_t status = mr_value_to_mr_ptrdes (&mr_load->ptrs->ra[mr_load->parent], &$1, mr_load->ptrs->str);
+  mr_status_t status = mr_value_to_mr_ptrdes (&mr_load->load->ptrs.ra[mr_load->parent], &$1, mr_load->str);
   if (MR_SUCCESS != status)
     { YYERROR; }
 }
 | TOK_SCM_NUMBER {
   mr_load_t * mr_load = MR_LOAD;
-  mr_status_t status = mr_value_to_mr_ptrdes (&mr_load->ptrs->ra[mr_load->parent], &$1, mr_load->ptrs->str);
+  mr_status_t status = mr_value_to_mr_ptrdes (&mr_load->load->ptrs.ra[mr_load->parent], &$1, mr_load->str);
   if (MR_SUCCESS != status)
     { YYERROR; }
 }
 | TOK_SCM_STRING {
   mr_load_t * mr_load = MR_LOAD;
-  if (MR_SUCCESS != mr_load_set_substr (mr_load->ptrs, mr_load->parent, $1.str - mr_load->buf, $1.length))
+  if (MR_SUCCESS != mr_load_set_substr (&mr_load->load->ptrs, mr_load->parent, $1.str - mr_load->buf, $1.length))
     { YYERROR; }
 }
 | TOK_SCM_FALSE {
   mr_load_t * mr_load = MR_LOAD;
-  mr_load->ptrs->ra[mr_load->parent].flags |= MR_IS_NULL;
-  mr_load->ptrs->ra[mr_load->parent].value_type = MR_VT_INTPTR;
-  mr_load->ptrs->ra[mr_load->parent].vt_intptr = 0;
+  mr_load->load->ptrs.ra[mr_load->parent].flags |= MR_IS_NULL;
+  mr_load->load->ptrs.ra[mr_load->parent].value_type = MR_VT_INTPTR;
+  mr_load->load->ptrs.ra[mr_load->parent].vt_intptr = 0;
 }
 
 compaund: TOK_SCM_LPARENTHESIS list TOK_SCM_RPARENTHESIS
@@ -180,8 +180,8 @@ list: | scm ws list
 named_node: TOK_SCM_LPARENTHESIS TOK_SCM_ID TOK_SCM_DOT value TOK_SCM_RPARENTHESIS {
   mr_load_t * mr_load = MR_LOAD;
   $2.str[$2.length] = 0;
-  mr_load->ptrs->ra[mr_load->parent].fdp = mr_get_any_fd_by_name ($2.str, NULL);
-  if (NULL == mr_load->ptrs->ra[mr_load->parent].fdp)
+  mr_load->load->ptrs.ra[mr_load->parent].fdp = mr_get_any_fd_by_name ($2.str, NULL);
+  if (NULL == mr_load->load->ptrs.ra[mr_load->parent].fdp)
     {
       MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNKNOWN_FIELD_NAME, $2.str);
       YYERROR;
