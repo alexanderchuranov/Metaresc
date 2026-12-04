@@ -24,6 +24,8 @@ extern mr_status_t mr_ref_idx_set_add (mr_ref_idx_set_t * set, mr_idx_t node);
 extern mr_idx_t mr_ref_idx_set_find (mr_ref_idx_set_t * set, mr_idx_t ref_idx);
 extern void mr_ref_idx_set_free (mr_ref_idx_set_t * set);
 
+extern size_t mr_scan_digits (mr_substr_t * src, size_t offset, uint32_t base, size_t max_digits, uint32_t * value);
+
 extern void mr_free_loaded_pointers (mr_ra_ptrdes_t *);
 extern mr_status_t mr_set_crossref (mr_ra_ptrdes_t *, mr_idx_t, mr_idx_t);
 extern mr_status_t mr_load_integer (mr_idx_t, mr_ra_load_ptrdes_t *);

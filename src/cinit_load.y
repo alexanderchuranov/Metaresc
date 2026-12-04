@@ -44,14 +44,15 @@
 	if ('\\' == src->str[i])
 	  {
 	    int c = mr_unesc_char_map[(unsigned char)src->str[++i]];
-	    int size;
+	    uint32_t code;
+	    size_t digits;
 	    if (c > 0)
 	      MR_UNQUOTE_PUT (dst, length, c);
 	    /* an octal escape has at most 3 digits, as in C and as save writes it */
-	    else if (1 == sscanf (&src->str[i], "%3o%n", &c, &size))
+	    else if ((digits = mr_scan_digits (src, i, 8, 3, &code)) > 0)
 	      {
-		i += size - 1;
-		MR_UNQUOTE_PUT (dst, length, c);
+		i += digits - 1; /* one more +1 in the loop */
+		MR_UNQUOTE_PUT (dst, length, code);
 	      }
 	    else
 	      MR_UNQUOTE_PUT (dst, length, src->str[i]);

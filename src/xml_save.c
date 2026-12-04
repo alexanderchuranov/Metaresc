@@ -79,24 +79,20 @@ xml_unquote_string (mr_substr_t * src, mr_substr_t * dst)
 
         if ('#' == src->str[i + 1])
           {
-            int32_t code = 0;
-            int size = 0;
-            /*
-              sscanf returns 1 once the code is read, but sets size only if the closing ';' matches too.
-              Without the size the loop would not advance and would write past the end of dst.
-            */
-            /* a reference has a hexadecimal or a decimal code point, up to U+10FFFF */
-            int scanned = ('x' == src->str[i + 2]) ?
-              sscanf (&src->str[i], "&#x%6X;%n", &code, &size) :
-              sscanf (&src->str[i], "&#%7d;%n", &code, &size);
-            if ((1 != scanned) || (size <= 0))
+            /* a reference has a hexadecimal or a decimal code point, up to U+10FFFF, and is closed by ';' */
+            bool hex = ('x' == src->str[i + 2]);
+            size_t start = i + (hex ? 3 : 2);
+            uint32_t code;
+            size_t digits = mr_scan_digits (src, start, hex ? 16 : 10, hex ? 6 : 7, &code);
+            size_t end = start + digits;
+            if ((0 == digits) || (end >= src->length) || (';' != src->str[end]))
               {
                 MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_WRONG_XML_ESC, esc);
                 MR_UNQUOTE_PUT (dst, length, src->str[i]);
               }
             else
               {
-                i += size - 1; /* one more +1 in the loop */
+                i = end; /* one more +1 in the loop */
                 /* a reference is a Unicode code point, written in UTF-8; it is not longer than the reference */
                 char utf8[sizeof (uint32_t) + 1];
                 int k, utf8_size = mr_utf8_encode (code, utf8);

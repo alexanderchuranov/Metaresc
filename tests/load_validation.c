@@ -3,6 +3,7 @@
 #include <regression.h>
 #include <mr_load.h>
 #include <mr_stringify.h>
+#include <time.h>
 
 /*
   The type of the data in mr_res_t is defined by the text field `type`, which
@@ -742,6 +743,67 @@ START_TEST (unquote_functions_resolved) {
 } END_TEST
 #endif /* HAVE_BISON_FLEX */
 
+#ifdef HAVE_BISON_FLEX
+TYPEDEF_STRUCT (escapes_t, (char *, str));
+
+#define ESCAPES_COUNT (1 << 18)
+
+/* saves a document with a string of a given content, which is written as is */
+static char *
+escapes_doc (char * saved, char * content, size_t count)
+{
+  ck_assert_msg (saved != NULL, "save failed");
+  char * mark = strstr (saved, "MARK");
+  ck_assert_msg (mark != NULL, "no mark in %s", saved);
+  size_t length = strlen (content);
+  char * doc = MR_CALLOC (1, strlen (saved) + count * length + 1);
+  ck_assert_msg (doc != NULL, "out of memory");
+  char * end = doc + (mark - saved);
+  memcpy (doc, saved, mark - saved);
+  size_t i;
+  for (i = 0; i < count; ++i, end += length)
+    memcpy (end, content, length);
+  strcpy (end, mark + strlen ("MARK"));
+  MR_FREE (saved);
+  return (doc);
+}
+
+#define LOAD_ESCAPES(METHOD, CONTENT, DECODED) do {                     \
+    escapes_t orig = { .str = "MARK", };                                \
+    char * plain = escapes_doc (MR_SAVE_ ## METHOD (escapes_t, &orig), "abcdefgh", ESCAPES_COUNT); \
+    char * escaped = escapes_doc (MR_SAVE_ ## METHOD (escapes_t, &orig), CONTENT, ESCAPES_COUNT); \
+    escapes_t x;                                                        \
+    clock_t start = clock ();                                           \
+    ck_assert_msg (MR_SUCCESS == MR_LOAD_ ## METHOD (escapes_t, plain, &x), "load failed for " #METHOD); \
+    clock_t plain_time = clock () - start;                              \
+    MR_FREE_RECURSIVELY (escapes_t, &x);                                \
+    start = clock ();                                                   \
+    ck_assert_msg (MR_SUCCESS == MR_LOAD_ ## METHOD (escapes_t, escaped, &x), "load failed for " #METHOD); \
+    clock_t escaped_time = clock () - start;                            \
+    ck_assert_msg (strlen (x.str) == ESCAPES_COUNT * strlen (DECODED), "wrong length for " #METHOD); \
+    size_t i;                                                           \
+    for (i = 0; i < ESCAPES_COUNT; ++i)                                 \
+      ck_assert_msg (0 == memcmp (&x.str[i * strlen (DECODED)], DECODED, strlen (DECODED)), \
+                     "wrong value for " #METHOD " at %zu", i);          \
+    /* a load that scans the rest of the document on every escape is thousands of times slower */ \
+    ck_assert_msg (escaped_time < 50 * plain_time + CLOCKS_PER_SEC / 10, \
+                   "load of escapes is too slow for " #METHOD ": %ld clocks, of a plain string %ld", \
+                   (long)escaped_time, (long)plain_time);               \
+    MR_FREE_RECURSIVELY (escapes_t, &x);                                \
+    MR_FREE (plain);                                                    \
+    MR_FREE (escaped);                                                  \
+  } while (0)
+
+START_TEST (escapes_load_in_linear_time) {
+  /* a digit that follows an escape is not a part of it */
+  LOAD_ESCAPES (CINIT, "\\1011", "A1");
+  LOAD_ESCAPES (JSON, "\\u00411", "A1");
+  LOAD_ESCAPES (SCM, "\\x41;1", "A1");
+  LOAD_ESCAPES (XML1, "&#x41;1", "A1");
+  LOAD_ESCAPES (XML1, "&#65;1", "A1");
+} END_TEST
+#endif /* HAVE_BISON_FLEX */
+
 MAIN_TEST_SUITE ((cinit_load_reference_index_is_not_node_index, "size of a reference is checked against the node it resolves to"),
                  (load_duplicate_reference_index, "two nodes with the same reference index are rejected"),
                  (ref_idx_set_save, "the set of reference indexes is serializable"),
@@ -771,5 +833,6 @@ MAIN_TEST_SUITE ((cinit_load_reference_index_is_not_node_index, "size of a refer
                  (quoted_values_decoded_in_place, "values with escapes are limited by the destination")
 #ifdef HAVE_BISON_FLEX
                  , (unquote_functions_resolved, "unquote functions of the parsers are resolved by name")
+                 , (escapes_load_in_linear_time, "time of a load does not grow quadratically with the number of escapes")
 #endif /* HAVE_BISON_FLEX */
                  );

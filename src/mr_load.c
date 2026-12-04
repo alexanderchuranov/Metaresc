@@ -5,6 +5,7 @@
 #include <mr_config.h>
 #endif /* HAVE_CONFIG_H */
 #include <stdio.h>
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -465,6 +466,32 @@ mr_load_set_reference (mr_ra_ptrdes_t * ptrs, mr_idx_t idx, mr_idx_t ref_idx, mr
 
 /* substrings shorter than a memory page are decoded on the stack for parsing of a value */
 #define MR_UNQUOTE_STACK_SIZE (1 << 12)
+
+/**
+ * Reads the digits of a number in an escape sequence. A substring is not zero
+ * terminated, and unlike sscanf it never looks at the text beyond it.
+ * @param src substring
+ * @param offset position of the first digit in the substring
+ * @param base base of the number, up to 16
+ * @param max_digits the most digits to read, the number must fit uint32_t
+ * @param value receives the number
+ * @return number of the digits
+ */
+size_t
+mr_scan_digits (mr_substr_t * src, size_t offset, uint32_t base, size_t max_digits, uint32_t * value)
+{
+  size_t count;
+  *value = 0;
+  for (count = 0; (count < max_digits) && (offset + count < src->length); ++count)
+    {
+      unsigned char c = src->str[offset + count];
+      uint32_t digit = isdigit (c) ? c - '0' : (isxdigit (c) ? tolower (c) - 'a' + 10 : base);
+      if (digit >= base)
+        break;
+      *value = *value * base + digit;
+    }
+  return (count);
+}
 
 /**
  * Unquote function of strings without escapes, copies the substring.

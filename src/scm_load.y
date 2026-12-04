@@ -46,16 +46,17 @@
         if ('\\' == src->str[i])
           {
             int c = mr_unesc_char_map[(unsigned char)src->str[++i]];
-            int size;
+            uint32_t code;
+            size_t digits;
             if (c)
               MR_UNQUOTE_PUT (dst, length, c);
             /* save writes characters as \x%02x; the closing ';' is skipped only if it is there */
-            else if (1 == sscanf (&src->str[i], "x%2x%n", &c, &size))
+            else if (('x' == src->str[i]) && ((digits = mr_scan_digits (src, i + 1, 16, 2, &code)) > 0))
               {
-                i += size - 1; /* one more +1 in the loop */
+                i += digits; /* one more +1 in the loop */
                 if ((i + 1 < src->length) && (';' == src->str[i + 1]))
                   ++i;
-                MR_UNQUOTE_PUT (dst, length, c);
+                MR_UNQUOTE_PUT (dst, length, code);
               }
             else
               MR_UNQUOTE_PUT (dst, length, src->str[i]);

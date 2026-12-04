@@ -42,22 +42,23 @@
 	if ('\\' == src->str[i])
 	  {
 	    int c = mr_unesc_char_map[(unsigned char)src->str[++i]];
-	    int size;
+	    uint32_t code;
+	    size_t digits;
 	    if (c > 0)
 	      MR_UNQUOTE_PUT (dst, length, c);
-	    else if (1 == sscanf (&src->str[i], "u%04x%n", &c, &size))
+	    else if (('u' == src->str[i]) && ((digits = mr_scan_digits (src, i + 1, 16, 4, &code)) > 0))
 	      {
-		uint32_t code = c;
-		i += size - 1;
+		i += digits; /* one more +1 in the loop */
 		/* a character above U+FFFF is a pair of surrogates \uD8xx\uDCxx */
 		if ((code >= 0xD800) && (code < 0xDC00) && (i + 2 < src->length)
 		    && ('\\' == src->str[i + 1]) && ('u' == src->str[i + 2]))
 		  {
-		    int low, low_size;
-		    if ((1 == sscanf (&src->str[i + 2], "u%04x%n", &low, &low_size)) && (low >= 0xDC00) && (low < 0xE000))
+		    uint32_t low;
+		    size_t low_digits = mr_scan_digits (src, i + 3, 16, 4, &low);
+		    if ((low_digits > 0) && (low >= 0xDC00) && (low < 0xE000))
 		      {
 			code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
-			i += low_size + 1;
+			i += low_digits + 2; /* the escape of the low surrogate */
 		      }
 		  }
 		/* the code point is written in UTF-8, which is not longer than the escape */
