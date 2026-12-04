@@ -729,15 +729,20 @@ START_TEST (unquote_functions_resolved) {
   };
   size_t i;
   mr_conf_init ();
+  /* some systems, like Windows without dladdr, can not resolve the name of any function */
+  bool resolves_names = (NULL != mr_serialize_func (mr_free_load_values));
   for (i = 0; i < sizeof (parsers) / sizeof (parsers[0]); ++i)
     {
       mr_ra_load_ptrdes_t load = {};
       mr_add_ptr_to_list (&load.ptrs);
       ck_assert_msg (MR_SUCCESS == parsers[i].load (parsers[i].text, &load), "parse failed for %s", parsers[i].name);
       ck_assert_msg ((load.str == parsers[i].text) && (NULL != load.unquote), "the parser did not set the string of %s", parsers[i].name);
-      const char * name = mr_serialize_func (load.unquote);
-      ck_assert_msg ((NULL != name) && (0 == strcmp (name, parsers[i].name)),
-                     "%s resolved as %s", parsers[i].name, name ? name : "NULL");
+      if (resolves_names)
+        {
+          const char * name = mr_serialize_func (load.unquote);
+          ck_assert_msg ((NULL != name) && (0 == strcmp (name, parsers[i].name)),
+                         "%s resolved as %s", parsers[i].name, name ? name : "NULL");
+        }
       mr_free_load_values (&load.ptrs);
     }
 } END_TEST
