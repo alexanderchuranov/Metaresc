@@ -9,7 +9,7 @@
 #define MR_JSON_DEBUG 0
   /* Pass the argument to yyparse through to yylex. */
 #define MR_JSON_LTYPE mr_token_lloc_t
-#define MR_LOAD (mr_json_get_extra (scanner))
+#define MR_SCANNER_CONTEXT (mr_json_get_extra (scanner))
 #define mr_json_error MR_PARSE_ERROR
 
 #include <metaresc.h>
@@ -83,9 +83,9 @@
 
 %initial-action {
   /* the nodes refer to substrings of the parsed string, which are decoded when they are loaded */
-  mr_load_t * mr_load = MR_LOAD;
-  mr_load->load->str = mr_load->str;
-  mr_load->load->unquote = json_unquote_str;
+  mr_scanner_context_t * scanner_ctx = MR_SCANNER_CONTEXT;
+  scanner_ctx->load->str = scanner_ctx->str;
+  scanner_ctx->load->unquote = json_unquote_str;
 }
 
  /* generate include-file with symbols and types */
@@ -109,39 +109,39 @@
 json: element
 
 element: start_node value {
-  mr_load_t * mr_load = MR_LOAD;
-  mr_load->parent = mr_load->load->ptrs.ra[mr_load->parent].parent;
+  mr_scanner_context_t * scanner_ctx = MR_SCANNER_CONTEXT;
+  scanner_ctx->parent = scanner_ctx->load->ptrs.ra[scanner_ctx->parent].parent;
   (void)mr_json_nerrs; /* workaround compiler warning: variable 'mr_json_nerrs' set but not used */
  }
 
 start_node: { 
-  mr_load_t * mr_load = MR_LOAD; 
-  mr_idx_t idx = mr_add_ptr_to_list (&mr_load->load->ptrs);
+  mr_scanner_context_t * scanner_ctx = MR_SCANNER_CONTEXT;
+  mr_idx_t idx = mr_add_ptr_to_list (&scanner_ctx->load->ptrs);
   if (MR_NULL_IDX == idx)
     { YYERROR; }
-  if (MR_SUCCESS != mr_load_add_child (&mr_load->load->ptrs, mr_load->parent, idx))
+  if (MR_SUCCESS != mr_load_add_child (&scanner_ctx->load->ptrs, scanner_ctx->parent, idx))
     { YYERROR; }
-  mr_load->parent = idx;
-  mr_load->load->ptrs.ra[idx].idx = idx;
+  scanner_ctx->parent = idx;
+  scanner_ctx->load->ptrs.ra[idx].idx = idx;
 }
 
 value: object | array
 | TOK_JSON_STRING {
-  mr_load_t * mr_load = MR_LOAD;
-  if (MR_SUCCESS != mr_load_set_substr (&mr_load->load->ptrs, mr_load->parent, $1.str - mr_load->buf, $1.length))
+  mr_scanner_context_t * scanner_ctx = MR_SCANNER_CONTEXT;
+  if (MR_SUCCESS != mr_load_set_substr (&scanner_ctx->load->ptrs, scanner_ctx->parent, $1.str - scanner_ctx->buf, $1.length))
     { YYERROR; }
  }
 | TOK_JSON_NUMBER {
-  mr_load_t * mr_load = MR_LOAD;
-  mr_status_t status = mr_value_to_mr_ptrdes (&mr_load->load->ptrs.ra[mr_load->parent], &$1, mr_load->str);
+  mr_scanner_context_t * scanner_ctx = MR_SCANNER_CONTEXT;
+  mr_status_t status = mr_value_to_mr_ptrdes (&scanner_ctx->load->ptrs.ra[scanner_ctx->parent], &$1, scanner_ctx->str);
   if (MR_SUCCESS != status)
     { YYERROR; }
  }
 | TOK_JSON_NULL {
-  mr_load_t * mr_load = MR_LOAD;
-  mr_load->load->ptrs.ra[mr_load->parent].flags |= MR_IS_NULL;
-  mr_load->load->ptrs.ra[mr_load->parent].value_type = MR_VT_INTPTR;
-  mr_load->load->ptrs.ra[mr_load->parent].vt_intptr = 0;
+  mr_scanner_context_t * scanner_ctx = MR_SCANNER_CONTEXT;
+  scanner_ctx->load->ptrs.ra[scanner_ctx->parent].flags |= MR_IS_NULL;
+  scanner_ctx->load->ptrs.ra[scanner_ctx->parent].value_type = MR_VT_INTPTR;
+  scanner_ctx->load->ptrs.ra[scanner_ctx->parent].vt_intptr = 0;
  }
 
 object: TOK_JSON_LBRACE TOK_JSON_RBRACE
@@ -150,8 +150,8 @@ object: TOK_JSON_LBRACE TOK_JSON_RBRACE
 members: member | member TOK_JSON_COMMA members
 
 member: TOK_JSON_STRING TOK_JSON_SEMICOLON element {
-  mr_load_t * mr_load = MR_LOAD;
-  mr_idx_t idx = mr_last_child_for_parent (&mr_load->load->ptrs, mr_load->parent);
+  mr_scanner_context_t * scanner_ctx = MR_SCANNER_CONTEXT;
+  mr_idx_t idx = mr_last_child_for_parent (&scanner_ctx->load->ptrs, scanner_ctx->parent);
   if (MR_NULL_IDX == idx)
     {
       MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_INTERNAL_PARSER_ERROR);
@@ -159,8 +159,8 @@ member: TOK_JSON_STRING TOK_JSON_SEMICOLON element {
     }
 
   $1.str[$1.length] = 0;
-  mr_load->load->ptrs.ra[idx].fdp = mr_get_any_fd_by_name ($1.str, NULL);
-  if (NULL == mr_load->load->ptrs.ra[idx].fdp)
+  scanner_ctx->load->ptrs.ra[idx].fdp = mr_get_any_fd_by_name ($1.str, NULL);
+  if (NULL == scanner_ctx->load->ptrs.ra[idx].fdp)
     {
       MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNKNOWN_FIELD_NAME, $1.str);
       YYERROR;

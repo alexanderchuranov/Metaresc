@@ -4,7 +4,7 @@
 
 %option 8bit reentrant bison-bridge bison-locations
 %option warn nounput never-interactive noyywrap
-%option extra-type="mr_load_t*"
+%option extra-type="mr_scanner_context_t*"
 %option prefix="mr_json_"
 %{
 #include <string.h>

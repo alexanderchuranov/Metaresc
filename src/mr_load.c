@@ -20,7 +20,7 @@
 #include <mr_load.h>
 #include <mr_value.h>
 
-TYPEDEF_FUNC (mr_status_t, mr_load_handler_t, (mr_idx_t /* idx */, mr_ra_load_ptrdes_t * /* load */));
+TYPEDEF_FUNC (mr_status_t, mr_load_handler_t, (mr_idx_t /* idx */, mr_load_t * /* load */));
 
 /**
  * Frees memory that was allocated by the loader for pointers and strings.
@@ -515,7 +515,7 @@ mr_substr_copy (mr_substr_t * src, mr_substr_t * dst)
  * @return unquote function of the parser, or a plain copy if there is none
  */
 static mr_unquote_t
-mr_load_unquote (mr_ra_load_ptrdes_t * load)
+mr_load_unquote (mr_load_t * load)
 {
   return (load->unquote ? load->unquote : mr_substr_copy);
 }
@@ -529,7 +529,7 @@ mr_load_unquote (mr_ra_load_ptrdes_t * load)
  * @return length of the whole result, which is not longer than the substring
  */
 static size_t
-mr_decode_substr (mr_ptrdes_t * ptrdes, mr_ra_load_ptrdes_t * load, char * dst, size_t dst_size)
+mr_decode_substr (mr_ptrdes_t * ptrdes, mr_load_t * load, char * dst, size_t dst_size)
 {
   mr_substr_t src = { .str = &load->str[ptrdes->vt_substr_pos.offset], .length = ptrdes->vt_substr_pos.length, };
   mr_substr_t dst_substr = { .str = dst, .length = dst_size, };
@@ -546,7 +546,7 @@ mr_decode_substr (mr_ptrdes_t * ptrdes, mr_ra_load_ptrdes_t * load, char * dst, 
  * @return status
  */
 static mr_status_t
-mr_load_cast (mr_value_t * mr_value, mr_value_type_t value_type, mr_ptrdes_t * ptrdes, mr_ra_load_ptrdes_t * load)
+mr_load_cast (mr_value_t * mr_value, mr_value_type_t value_type, mr_ptrdes_t * ptrdes, mr_load_t * load)
 {
   if ((MR_VT_SUBSTR_POS != ptrdes->value_type) || (NULL == load->str))
     {
@@ -587,7 +587,7 @@ mr_load_cast (mr_value_t * mr_value, mr_value_type_t value_type, mr_ptrdes_t * p
  * @return MR_SUCCESS or MR_FAILURE
  */
 static mr_status_t
-mr_load_none (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
+mr_load_none (mr_idx_t idx, mr_load_t * load)
 {
   return (MR_SUCCESS);
 }
@@ -618,7 +618,7 @@ mr_int_fits (mr_intmax_t value, size_t size)
  * @return MR_SUCCESS or MR_FAILURE
  */
 mr_status_t
-mr_load_integer (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
+mr_load_integer (mr_idx_t idx, mr_load_t * load)
 {
   mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
@@ -703,7 +703,7 @@ mr_get_func (void ** dst, char * func_name)
  * @return MR_SUCCESS or MR_FAILURE
  */
 mr_status_t
-mr_load_func (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
+mr_load_func (mr_idx_t idx, mr_load_t * load)
 {
   mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_status_t status = MR_SUCCESS;
@@ -766,7 +766,7 @@ mr_load_func (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
  * @return MR_SUCCESS or MR_FAILURE
  */
 static mr_status_t
-mr_load_bitfield (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
+mr_load_bitfield (mr_idx_t idx, mr_load_t * load)
 {
   mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
@@ -788,7 +788,7 @@ mr_load_bitfield (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
  * @return status
  */
 static mr_status_t
-mr_load_float (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
+mr_load_float (mr_idx_t idx, mr_load_t * load)
 {
   mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
@@ -817,7 +817,7 @@ mr_load_float (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
  * @return status
  */
 static mr_status_t
-mr_load_complex (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
+mr_load_complex (mr_idx_t idx, mr_load_t * load)
 {
   mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
@@ -846,7 +846,7 @@ mr_load_complex (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
  * @return true if there is such a char
  */
 static bool
-mr_substr_has_escapes (mr_ptrdes_t * ptrdes, mr_ra_load_ptrdes_t * load)
+mr_substr_has_escapes (mr_ptrdes_t * ptrdes, mr_load_t * load)
 {
   int escape = (xml_unquote_string == load->unquote) ? '&' : '\\';
   return (NULL != memchr (&load->str[ptrdes->vt_substr_pos.offset], escape, ptrdes->vt_substr_pos.length));
@@ -882,7 +882,7 @@ mr_load_single_char (const char * str, size_t length, char * dst)
  * @return MR_SUCCESS or MR_FAILURE
  */
 static mr_status_t
-mr_load_char (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
+mr_load_char (mr_idx_t idx, mr_load_t * load)
 {
   mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_status_t status = MR_SUCCESS;
@@ -974,7 +974,7 @@ mr_load_string_reference (mr_ptrdes_t * ptrdes, mr_intmax_t value)
  * @return MR_SUCCESS or MR_FAILURE
  */
 static mr_status_t
-mr_load_string (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
+mr_load_string (mr_idx_t idx, mr_load_t * load)
 {
   mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_status_t status = MR_SUCCESS;
@@ -1092,7 +1092,7 @@ mr_get_char_array (mr_idx_t idx, mr_ra_ptrdes_t * ptrs, mr_substr_t * substr, mr
  * @return MR_SUCCESS or MR_FAILURE
  */
 static mr_status_t
-mr_load_char_array (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
+mr_load_char_array (mr_idx_t idx, mr_load_t * load)
 {
   mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
@@ -1210,7 +1210,7 @@ mr_node_owns_memory (mr_ra_ptrdes_t * ptrs, mr_idx_t root)
  * @return MR_SUCCESS or MR_FAILURE
  */
 static mr_status_t
-mr_load_struct (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
+mr_load_struct (mr_idx_t idx, mr_load_t * load)
 {
   mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_fd_t * fdp = NULL;
@@ -1314,7 +1314,7 @@ mr_load_struct (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
  * @return MR_SUCCESS or MR_FAILURE
  */
 static mr_status_t
-mr_load_array (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
+mr_load_array (mr_idx_t idx, mr_load_t * load)
 {
   mr_ra_ptrdes_t * ptrs = &load->ptrs;
   char * data = ptrs->ra[idx].data.ptr;
@@ -1761,7 +1761,7 @@ mr_validate_load (mr_ra_ptrdes_t * ptrs)
  * @return MR_SUCCESS or MR_FAILURE
  */
 static mr_status_t
-mr_load_pointer_postponed (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
+mr_load_pointer_postponed (mr_idx_t idx, mr_load_t * load)
 {
   mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_status_t status = MR_SUCCESS;
@@ -1847,7 +1847,7 @@ mr_load_pointer_postponed (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
  * @return MR_SUCCESS or MR_FAILURE
  */
 static mr_status_t
-mr_load_anon_union (mr_idx_t idx, mr_ra_load_ptrdes_t * load)
+mr_load_anon_union (mr_idx_t idx, mr_load_t * load)
 {
   mr_ra_ptrdes_t * ptrs = &load->ptrs;
   mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
@@ -1921,7 +1921,7 @@ static mr_load_handler_t mr_load_handler[MR_TYPE_LAST] =
  * @return MR_SUCCESS or MR_FAILURE
  */
 mr_status_t
-mr_load (void * data, mr_fd_t * fdp, mr_idx_t idx, mr_ra_load_ptrdes_t * load)
+mr_load (void * data, mr_fd_t * fdp, mr_idx_t idx, mr_load_t * load)
 {
   mr_status_t status = MR_FAILURE;
   mr_ra_ptrdes_t * ptrs = &load->ptrs;

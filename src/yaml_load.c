@@ -144,7 +144,7 @@ yaml_add_node (mr_ra_ptrdes_t * ptrs, mr_idx_t * parent, mr_fd_t * name_fd, yaml
  * @return status
  */
 mr_status_t
-mr_yaml_load (char * str, mr_ra_load_ptrdes_t * load)
+mr_yaml_load (char * str, mr_load_t * load)
 {
   mr_ra_ptrdes_t * ptrs = &load->ptrs;
   yaml_parser_t parser;

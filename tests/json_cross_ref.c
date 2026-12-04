@@ -8,7 +8,7 @@ START_TEST (json_cross_ref) {
   char * mr_conf_json = MR_SAVE_JSON (mr_conf_t, &mr_conf);
   ck_assert_msg (mr_conf_json, "Memory allocation failed");
 
-  mr_ra_load_ptrdes_t load_json = {};
+  mr_load_t load_json = {};
   mr_add_ptr_to_list (&load_json.ptrs);
   ck_assert_msg (load_json.ptrs.ra, "Memory allocation failed");
   mr_json_load (mr_conf_json, &load_json);

@@ -20,22 +20,22 @@ TYPEDEF_STRUCT (mr_token_lloc_t, ATTRIBUTES ( , "token location"),
 /**
  * Advances the location of the lexer (line, column and offset) up to a
  * position in the parsed text. The first call remembers the start of the text.
- * @param mr_load lexer context
+ * @param scanner_ctx context of the scanner
  * @param ptr position in the parsed text
  */
-static inline void mr_calc_lloc (mr_load_t * mr_load, char * ptr)
+static inline void mr_calc_lloc (mr_scanner_context_t * scanner_ctx, char * ptr)
 {
-  if (NULL == mr_load->buf)
-    mr_load->buf = ptr;
+  if (NULL == scanner_ctx->buf)
+    scanner_ctx->buf = ptr;
   else
-    for ( ; &mr_load->buf[mr_load->lloc.offset] < ptr; ++mr_load->lloc.offset)
-      if ('\n' == mr_load->buf[mr_load->lloc.offset])
+    for ( ; &scanner_ctx->buf[scanner_ctx->lloc.offset] < ptr; ++scanner_ctx->lloc.offset)
+      if ('\n' == scanner_ctx->buf[scanner_ctx->lloc.offset])
         {
-          ++mr_load->lloc.lineno;
-          mr_load->lloc.column = 0;
+          ++scanner_ctx->lloc.lineno;
+          scanner_ctx->lloc.column = 0;
         }
       else
-        ++mr_load->lloc.column;
+        ++scanner_ctx->lloc.column;
 }
 
 /**
@@ -69,12 +69,12 @@ static inline void mr_get_id (mr_substr_t * substr, char * start)
   substr->length = stop - start;
 }
 
-#define YY_USER_ACTION ({			\
-      mr_load_t * mr_load = yyextra;		\
-      mr_calc_lloc (mr_load, yy_bp);		\
-      yylloc->start = mr_load->lloc;		\
-      mr_calc_lloc (mr_load, yy_cp);		\
-      yylloc->end = mr_load->lloc;		\
+#define YY_USER_ACTION ({				\
+      mr_scanner_context_t * scanner_ctx = yyextra;	\
+      mr_calc_lloc (scanner_ctx, yy_bp);		\
+      yylloc->start = scanner_ctx->lloc;		\
+      mr_calc_lloc (scanner_ctx, yy_cp);		\
+      yylloc->end = scanner_ctx->lloc;			\
     });
 
 #define YYLLOC_DEFAULT(Current, Rhs, N)					\
@@ -101,29 +101,29 @@ static inline void mr_get_id (mr_substr_t * substr, char * start)
 #define YYMAXDEPTH ((unsigned)-1)
 
 /*
-  Defines mr_status_t mr_<METHOD>_load (char * str, mr_ra_load_ptrdes_t * load)
+  Defines mr_status_t mr_<METHOD>_load (char * str, mr_load_t * load)
   that parses a text with the flex/bison parser of METHOD into node descriptors.
   On failure the parsed values are freed. It returns MR_SUCCESS or MR_FAILURE.
 */
-#define MR_LOAD_FUNC(METHOD)						\
-  mr_status_t mr_ ## METHOD ## _load (char * str, mr_ra_load_ptrdes_t * load) { \
-    mr_status_t status = MR_FAILURE;					\
-    yyscan_t scanner;							\
-    mr_load_t mr_load = { .lloc.lineno = 1, .load = load, .str = str }; \
-    if (NULL == str)							\
-      {									\
-        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNEXPECTED_NULL_POINTER);	\
-        return (MR_FAILURE);						\
-      }									\
-    if (mr_ ## METHOD ## _lex_init_extra (&mr_load, &scanner))		\
-      return (MR_FAILURE);						\
-    if (NULL != mr_ ## METHOD ## __scan_string (str, scanner))		\
-      if (0 == mr_ ## METHOD ## _parse (scanner))			\
-        status = MR_SUCCESS;						\
-    if (status != MR_SUCCESS)						\
-      mr_free_load_values (&load->ptrs);                                \
-    mr_ ## METHOD ## _lex_destroy (scanner);				\
-    return (status);							\
+#define MR_LOAD_FUNC(METHOD)								\
+  mr_status_t mr_ ## METHOD ## _load (char * str, mr_load_t * load) {			\
+    mr_status_t status = MR_FAILURE;							\
+    yyscan_t scanner;									\
+    mr_scanner_context_t scanner_ctx = { .lloc.lineno = 1, .load = load, .str = str };	\
+    if (NULL == str)									\
+      {											\
+        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNEXPECTED_NULL_POINTER);			\
+        return (MR_FAILURE);								\
+      }											\
+    if (mr_ ## METHOD ## _lex_init_extra (&scanner_ctx, &scanner))			\
+      return (MR_FAILURE);								\
+    if (NULL != mr_ ## METHOD ## __scan_string (str, scanner))				\
+      if (0 == mr_ ## METHOD ## _parse (scanner))					\
+        status = MR_SUCCESS;								\
+    if (status != MR_SUCCESS)								\
+      mr_free_load_values (&load->ptrs);						\
+    mr_ ## METHOD ## _lex_destroy (scanner);						\
+    return (status);									\
   }
 
 #endif /* _LEXER_H_ */
