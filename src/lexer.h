@@ -44,8 +44,9 @@ static inline void mr_calc_lloc (mr_scanner_context_t * scanner_ctx, char * ptr)
 static inline int mr_substrcmp (char * str, mr_substr_t * substr)
 {
   typeof (substr->length) str_len = strlen (str);
+  /* a difference of the lengths may not fit an int, and 2^32 would be truncated to 0 */
   if (str_len != substr->length)
-    return (str_len - substr->length);
+    return ((str_len < substr->length) ? -1 : 1);
   return (strncmp (str, substr->str, str_len));
 }
 

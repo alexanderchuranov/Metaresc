@@ -3,6 +3,9 @@
 #include <regression.h>
 #include <mr_load.h>
 #include <mr_stringify.h>
+#ifdef HAVE_BISON_FLEX
+#include <lexer.h>
+#endif /* HAVE_BISON_FLEX */
 #include <time.h>
 
 /*
@@ -845,6 +848,19 @@ START_TEST (xml1_load_char_unknown_entity) {
 } END_TEST
 #endif /* HAVE_BISON_FLEX */
 
+#ifdef HAVE_BISON_FLEX
+START_TEST (names_with_a_huge_difference_of_lengths) {
+  /* the names differ in length by a multiple of 2^32, only the start of the longer one is read */
+  mr_substr_t name = { .str = "ref_idx", .length = sizeof ("ref_idx") - 1, };
+  ck_assert_msg (0 == mr_substrcmp ("ref_idx", &name), "equal names differ");
+  ck_assert_msg (0 != mr_substrcmp ("ref", &name), "a prefix is equal to a name");
+#if __SIZEOF_SIZE_T__ > 4
+  name.length += (size_t)1 << 32;
+  ck_assert_msg (0 != mr_substrcmp ("ref_idx", &name), "a name longer by 2^32 characters is equal");
+#endif /* __SIZEOF_SIZE_T__ > 4 */
+} END_TEST
+#endif /* HAVE_BISON_FLEX */
+
 MAIN_TEST_SUITE ((cinit_load_reference_index_is_not_node_index, "size of a reference is checked against the node it resolves to"),
                  (load_duplicate_reference_index, "two nodes with the same reference index are rejected"),
                  (ref_idx_set_save, "the set of reference indexes is serializable"),
@@ -875,6 +891,7 @@ MAIN_TEST_SUITE ((cinit_load_reference_index_is_not_node_index, "size of a refer
                  , (xml_unquote_stays_in_substring, "XML entities are not read beyond a substring")
 #ifdef HAVE_BISON_FLEX
                  , (unquote_functions_resolved, "unquote functions of the parsers are resolved by name")
+                 , (names_with_a_huge_difference_of_lengths, "names longer than 2^32 characters are not truncated in comparison")
                  , (escapes_load_in_linear_time, "time of a load does not grow quadratically with the number of escapes")
                  , (xml1_load_char_unknown_entity, "a char with an unknown XML entity is rejected")
 #endif /* HAVE_BISON_FLEX */
