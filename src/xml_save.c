@@ -98,7 +98,7 @@ xml_unquote_string (mr_substr_t * src, mr_substr_t * dst)
               {
                 i = end; /* one more +1 in the loop */
                 /* a reference is a Unicode code point, written in UTF-8; it is not longer than the reference */
-                length = mr_unquote_put_utf8 (dst, length, code);
+                MR_UNQUOTE_PUT_UTF8 (dst, length, code);
               }
           }
         else

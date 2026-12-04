@@ -19,7 +19,6 @@
 #include <mr_save.h>
 #include <mr_load.h>
 #include <mr_value.h>
-#include <mr_stringify.h>
 
 TYPEDEF_FUNC (mr_status_t, mr_load_handler_t, (mr_idx_t /* idx */, mr_ra_load_ptrdes_t * /* load */));
 
@@ -343,6 +342,11 @@ mr_free_ptrdes_values (mr_ra_ptrdes_t * ptrs)
     {
       switch (ptrs->ra[i].value_type)
         {
+        case MR_VT_STRING:
+          if (ptrs->ra[i].vt_string)
+            MR_FREE (ptrs->ra[i].vt_string);
+          break;
+
         case MR_VT_EXTERNAL_STRING:
           /* allocated by the parsing library, not by mr_conf.mr_mem */
           free (ptrs->ra[i].vt_string);
@@ -487,23 +491,6 @@ mr_scan_digits (mr_substr_t * src, size_t offset, uint32_t base, size_t max_digi
       *value = *value * base + digit;
     }
   return (count);
-}
-
-/**
- * Appends a code point in UTF-8 to the result of an unquote function.
- * @param dst substring with the buffer of the result and its size
- * @param length length of the result
- * @param code code point
- * @return new length of the result, which counts also the bytes that do not fit
- */
-size_t
-mr_unquote_put_utf8 (mr_substr_t * dst, size_t length, uint32_t code)
-{
-  char utf8[sizeof (code)];
-  int i, size = mr_utf8_encode (code, utf8);
-  for (i = 0; i < size; ++i)
-    MR_UNQUOTE_PUT (dst, length, utf8[i]);
-  return (length);
 }
 
 /**

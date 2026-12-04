@@ -25,7 +25,6 @@ extern mr_idx_t mr_ref_idx_set_find (mr_ref_idx_set_t * set, mr_idx_t ref_idx);
 extern void mr_ref_idx_set_free (mr_ref_idx_set_t * set);
 
 extern size_t mr_scan_digits (mr_substr_t * src, size_t offset, uint32_t base, size_t max_digits, uint32_t * value);
-extern size_t mr_unquote_put_utf8 (mr_substr_t * dst, size_t length, uint32_t code);
 
 extern void mr_free_loaded_pointers (mr_ra_ptrdes_t *);
 extern mr_status_t mr_set_crossref (mr_ra_ptrdes_t *, mr_idx_t, mr_idx_t);
@@ -44,6 +43,22 @@ extern mr_status_t mr_validate_load (mr_ra_ptrdes_t *);
       if ((LENGTH) < (DST)->length)          \
         (DST)->str[LENGTH] = (CHAR);         \
       ++(LENGTH);                            \
+    })
+
+/**
+ * Appends a code point in UTF-8 to the result of an unquote function. A macro
+ * keeps the buffer in the frame of the caller: a function with the buffer,
+ * called for every escape, is ~100 times slower under the address sanitizer of
+ * gcc, which allocates such frames to detect their use after return.
+ * @param DST substring with the buffer of the result and its size
+ * @param LENGTH variable with the length of the result, which counts also the bytes that do not fit
+ * @param CODE code point
+ */
+#define MR_UNQUOTE_PUT_UTF8(DST, LENGTH, CODE) ({ \
+      char utf8_[sizeof (uint32_t)];              \
+      int i_, size_ = mr_utf8_encode (CODE, utf8_); \
+      for (i_ = 0; i_ < size_; ++i_)              \
+        MR_UNQUOTE_PUT (DST, LENGTH, utf8_[i_]);  \
     })
 
 /**

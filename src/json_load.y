@@ -62,7 +62,7 @@
 		      }
 		  }
 		/* the code point is written in UTF-8, which is not longer than the escape */
-		length = mr_unquote_put_utf8 (dst, length, code);
+		MR_UNQUOTE_PUT_UTF8 (dst, length, code);
 	      }
 	    else
 	      MR_UNQUOTE_PUT (dst, length, src->str[i]);
