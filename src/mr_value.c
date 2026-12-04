@@ -41,9 +41,17 @@ mr_value_to_mr_ptrdes (mr_ptrdes_t * ptrdes, mr_value_t * mr_value, char * str)
       break;
 
     case MR_VT_SUBSTR:
-      ptrdes->vt_substr_pos.offset = mr_value->vt_substr.str - str;
-      ptrdes->vt_substr_pos.length = mr_value->vt_substr.length;
-      ptrdes->value_type = MR_VT_SUBSTR_POS;
+      {
+        size_t offset = mr_value->vt_substr.str - str;
+        ptrdes->vt_substr_pos.offset = offset;
+        ptrdes->vt_substr_pos.length = mr_value->vt_substr.length;
+        ptrdes->value_type = MR_VT_SUBSTR_POS;
+        if ((ptrdes->vt_substr_pos.offset != offset) || (ptrdes->vt_substr_pos.length != mr_value->vt_substr.length))
+          {
+            MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_STRING_TRUNCATED);
+            return (MR_FAILURE);
+          }
+      }
       break;
 
     case MR_VT_SUBSTR_POS:

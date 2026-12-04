@@ -76,7 +76,7 @@ doc_properties: | doc_properties TOK_XML_WS TOK_XML_ID TOK_XML_ASSIGN TOK_XML_PR
 
 tag: start_tag TOK_XML_OPEN_TAG properties TOK_XML_CLOSE_EMPTY_TAG {
   mr_scanner_context_t * scanner_ctx = MR_SCANNER_CONTEXT;
-  int i;
+  size_t i;
 
   for (i = 0; i < $4.length; ++i)
     if (!isspace ($4.str[i]))
@@ -111,7 +111,7 @@ tag: start_tag TOK_XML_OPEN_TAG properties TOK_XML_CLOSE_EMPTY_TAG {
  }
 | start_tag TOK_XML_OPEN_TAG properties TOK_XML_CONTENT nested_tags TOK_XML_CLOSE_TAG TOK_XML_CONTENT {
   mr_scanner_context_t * scanner_ctx = MR_SCANNER_CONTEXT;
-  int i;
+  size_t i;
 
   if (($2.length != $6.length) || (0 != strncmp ($2.str, $6.str, $2.length)))
     {
@@ -181,7 +181,7 @@ properties: | properties TOK_XML_WS TOK_XML_ID TOK_XML_ASSIGN TOK_XML_PROP_VALUE
   if (status != MR_SUCCESS)
     {
       char property[1 << 6];
-      int length = MR_MIN ($3.length, sizeof (property) - 1);
+      size_t length = MR_MIN ($3.length, sizeof (property) - 1);
       memcpy (property, $3.str, length);
       property[length] = 0;
       MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_READ_REF, property);

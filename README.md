@@ -1992,7 +1992,8 @@ machine and on the versions of the parsing libraries.
 
 | What | Limit |
 |------|-------|
-| Size of a CINIT, JSON, SCM, XML1 or XML2 document | Less than 2 GiB: the parsers take its length as `int`. |
+| Size of a CINIT, JSON, SCM or XML1 document | Limited by the memory: the loaders work on a copy of the document. Tested with documents larger than 4 GiB. A string value or a name of an enumeration value must start in the first 64 GiB of a document, as its offset takes 36 bits, otherwise the document is rejected. |
+| Size of an XML2 document | Less than 2 GiB with `MR_LOAD_XML2`: `xmlParseMemory` takes the length as `int`. |
 | Length of a string value in a CINIT, JSON, SCM or XML1 document | 268435455 characters (256 MiB - 1) as written in the document, so every escape sequence counts with all its characters. A longer value is rejected. XML2 and YAML do not have this limit. |
 | Length of a string in XDR | Less than 2<sup>32</sup> - 1. |
 | Name of a function in a CINIT, JSON, SCM or XML1 document | 63 characters. A function with a longer name is saved, but can not be loaded back. XML2, YAML and XDR load longer names. |

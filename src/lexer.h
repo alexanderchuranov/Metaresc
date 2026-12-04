@@ -104,26 +104,46 @@ static inline void mr_get_id (mr_substr_t * substr, char * start)
   Defines mr_status_t mr_<METHOD>_load (char * str, mr_load_t * load)
   that parses a text with the flex/bison parser of METHOD into node descriptors.
   On failure the parsed values are freed. It returns MR_SUCCESS or MR_FAILURE.
+
+  The functions of flex that scan a string keep its length in an int. So the
+  scanner gets an empty buffer at the end of the text, and the first call of the
+  lexer starts from the position of the buffer, moved to the beginning of the
+  text. Such a buffer is never refilled, flex only needs to know where it ends.
 */
-#define MR_LOAD_FUNC(METHOD)								\
-  mr_status_t mr_ ## METHOD ## _load (char * str, mr_load_t * load) {			\
-    mr_status_t status = MR_FAILURE;							\
-    yyscan_t scanner;									\
-    mr_scanner_context_t scanner_ctx = { .lloc.lineno = 1, .load = load, .str = str };	\
-    if (NULL == str)									\
-      {											\
-        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNEXPECTED_NULL_POINTER);			\
-        return (MR_FAILURE);								\
-      }											\
-    if (mr_ ## METHOD ## _lex_init_extra (&scanner_ctx, &scanner))			\
-      return (MR_FAILURE);								\
-    if (NULL != mr_ ## METHOD ## __scan_string (str, scanner))				\
-      if (0 == mr_ ## METHOD ## _parse (scanner))					\
-        status = MR_SUCCESS;								\
-    if (status != MR_SUCCESS)								\
-      mr_free_load_values (&load->ptrs);						\
-    mr_ ## METHOD ## _lex_destroy (scanner);						\
-    return (status);									\
+#define MR_LOAD_FUNC(METHOD)                                                                  \
+  mr_status_t mr_ ## METHOD ## _load (char * str, mr_load_t * load) {                         \
+    mr_status_t status = MR_FAILURE;                                                          \
+    yyscan_t scanner;                                                                         \
+    mr_scanner_context_t scanner_ctx = { .lloc.lineno = 1, .load = load, .str = str };        \
+    if (NULL == str)                                                                          \
+      {                                                                                       \
+        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNEXPECTED_NULL_POINTER);                          \
+        return (MR_FAILURE);                                                                  \
+      }                                                                                       \
+    if (mr_ ## METHOD ## _lex_init_extra (&scanner_ctx, &scanner))                            \
+      return (MR_FAILURE);                                                                    \
+    /* the lexer and the parser write into the text, so they get a copy with two zeros at the end */ \
+    size_t length = strlen (str);                                                             \
+    char * text = mr_ ## METHOD ## _alloc (length + 2, scanner);                              \
+    if (NULL == text)                                                                         \
+      MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);                                     \
+    else                                                                                      \
+      {                                                                                       \
+        memcpy (text, str, length);                                                           \
+        text[length] = text[length + 1] = 0;                                                  \
+        YY_BUFFER_STATE buffer = mr_ ## METHOD ## __scan_buffer (&text[length], 2, scanner);  \
+        if (NULL != buffer)                                                                   \
+          {                                                                                   \
+            buffer->yy_buf_pos = text;                                                        \
+            if (0 == mr_ ## METHOD ## _parse (scanner))                                       \
+              status = MR_SUCCESS;                                                            \
+          }                                                                                   \
+      }                                                                                       \
+    if (status != MR_SUCCESS)                                                                 \
+      mr_free_load_values (&load->ptrs);                                                      \
+    mr_ ## METHOD ## _free (text, scanner);                                                   \
+    mr_ ## METHOD ## _lex_destroy (scanner);                                                  \
+    return (status);                                                                          \
   }
 
 #endif /* _LEXER_H_ */

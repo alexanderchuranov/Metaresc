@@ -73,7 +73,7 @@ TYPEDEF_ENUM (mr_message_id_t, ATTRIBUTES ( , "Messages enum. Message string sav
               (MR_MESSAGE_CONFLICTED_ENUMS, , "Literal enum `%s` has a different value in type '%s': %" SCNu64" != %" SCNu64 "."),
               (MR_MESSAGE_CONFLICTED_OVERRIDES, , "Overrides for value %" SCNu64 " has two different discriminators '%s' and '%s'."),
               (MR_MESSAGE_INVALID_OVERRIDE, , "Override for value %" SCNu64 " has invalid discriminator '%s'."),
-              (MR_MESSAGE_PARSE_ERROR, , "Parser error: '%s'. Position: %d:%d-%d:%d."),
+              (MR_MESSAGE_PARSE_ERROR, , "Parser error: '%s'. Position: %zu:%zu-%zu:%zu."),
               (MR_MESSAGE_UNKNOWN_XML_ESC, , "Unknown XML escape sequence '%s'."),
               (MR_MESSAGE_WRONG_XML_ESC, , "Wrong XML escape sequence '%s'."),
               (MR_MESSAGE_UNION_DISCRIMINATOR_ERROR, , "Union failed to find field by discriminator '%s'."),
@@ -675,9 +675,9 @@ TYPEDEF_FUNC (int, mr_ra_printf_t, (mr_rarray_t *, mr_ptrdes_t *));
 TYPEDEF_FUNC (void, mr_msg_handler_t, (const char *, const char *, int, mr_log_level_t, mr_message_id_t, va_list), ATTRIBUTES ( , "handler for error messages"));
 
 TYPEDEF_STRUCT (mr_lloc_t, ATTRIBUTES ( , "parser location"),
-                (int, lineno, , "parser location - line number"),
-                (int, column, , "parser location - column number"),
-                (int, offset, , "parser location - offset in string"),
+                (size_t, lineno, , "parser location - line number"),
+                (size_t, column, , "parser location - column number"),
+                (size_t, offset, , "parser location - offset in string"),
                 );
 
 TYPEDEF_STRUCT (mr_scanner_context_t, ATTRIBUTES ( , "context of a scanner and its parser"),
