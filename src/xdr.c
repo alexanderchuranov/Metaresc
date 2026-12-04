@@ -553,36 +553,47 @@ xdr_long_double_ (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
 XDR_COMPLEX (long_double, long double);
 
 /*
-  Bytes that a loader allocates ahead of the data that it has read from a
-  stream of an unknown length.
+  The size of a memory page. Opaque data is appended to a block in chunks that
+  start from it and double.
 */
-#define XDR_LOAD_CHUNK (1 << 20)
-/*
-  A block of elements grows by this factor. Each growth copies the block and
-  updates the nodes that point into it, so it grows faster than the data.
-*/
-#define XDR_LOAD_GROWTH (4)
+#define XDR_LOAD_CHUNK (1 << 12)
+
+/* xdr_opaque skips padding after every chunk of opaque data, only the last one may have it */
+_Static_assert (0 == XDR_LOAD_CHUNK % BYTES_PER_XDR_UNIT,
+                "XDR_LOAD_CHUNK must be a multiple of BYTES_PER_XDR_UNIT");
 
 /**
- * Gives the number of bytes left in a stream in memory (mr_xdrra_create).
- * @param xdrs XDR stream
- * @return number of bytes left, or 0 for other streams, whose length is unknown
+ * Appends to a block that grows with the data that is read. The last append
+ * leaves the block with the exact size of the data, without unused memory.
+ * @param ra resizeable array of the block
+ * @param size number of bytes to append
+ * @param last true if nothing is appended after it
+ * @return pointer on the appended bytes or NULL if out of memory, the block of
+ * the array is still valid then
  */
-static size_t
-xdr_remaining (XDR * xdrs)
+static char *
+xdr_append (mr_rarray_t * ra, size_t size, bool last)
 {
-  if ((XDR_DECODE != xdrs->x_op) || (xdrs->x_ops->x_getbytes != xdrra_getbytes))
-    return (0);
-  mr_rarray_t * ra = (mr_rarray_t*)xdrs->x_private;
-  if ((NULL == ra) || (ra->MR_SIZE < xdrs->x_handy))
-    return (0);
-  return (ra->MR_SIZE - xdrs->x_handy);
+  size_t total = ra->MR_SIZE + size;
+  /* the append does not reallocate a block of the exact size */
+  if (last && (total > 0) && (total != (size_t)ra->alloc_size))
+    {
+      void * block = MR_REALLOC (ra->data.ptr, total);
+      if (NULL == block)
+        {
+          MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);
+          return (NULL);
+        }
+      ra->data.ptr = block;
+      ra->alloc_size = total;
+    }
+  return (mr_rarray_append (ra, size));
 }
 
 /**
  * Loads opaque data from a stream into a block that grows with the data that
- * is read. A size from a hostile stream allocates no more memory than the
- * stream has data, plus a chunk.
+ * is read. A size from a hostile stream allocates memory in proportion to the
+ * data that the stream has.
  * @param xdrs XDR stream
  * @param block pointer on the block, NULL or allocated, receives the grown
  * block; on failure it is still a valid block (or NULL) for the rollback
@@ -595,42 +606,33 @@ static mr_status_t
 xdr_load_opaque (XDR * xdrs, char ** block, size_t capacity, uint32_t size, size_t extra)
 {
   size_t loaded = 0;
-  size_t ahead = MR_MAX ((size_t)XDR_LOAD_CHUNK, xdr_remaining (xdrs));
+  size_t chunk = XDR_LOAD_CHUNK;
+  mr_rarray_t ra = { .data.ptr = *block, .alloc_size = capacity, .type = "char", };
 
   for (;;)
     {
-      size_t chunk = MR_MIN ((size_t)size - loaded, MR_MAX (ahead, loaded));
-      if (loaded + chunk + extra > capacity)
+      size_t data_size = MR_MIN ((size_t)size - loaded, chunk);
+      bool last = (loaded + data_size == size);
+      size_t tail_size = data_size + (last ? extra : 0);
+      char * tail = xdr_append (&ra, tail_size, last);
+      if (NULL == tail)
+        return (MR_FAILURE);
+      *block = ra.data.ptr;
+
+      /* also skips the padding of the data, which follows the last chunk */
+      if (!xdr_opaque (xdrs, tail, data_size))
         {
-          size_t new_capacity = loaded + chunk + extra;
-          /* most blocks are read in a single chunk: calloc is faster than realloc and memset */
-          char * grown = (NULL == *block) ? MR_CALLOC (new_capacity, sizeof (char)) : MR_REALLOC (*block, new_capacity);
-          if (NULL == grown)
-            {
-              MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);
-              return (MR_FAILURE);
-            }
-          if (*block)
-            memset (&grown[capacity], 0, new_capacity - capacity);
-          *block = grown;
-          capacity = new_capacity;
+          memset (tail, 0, tail_size);
+          return (MR_FAILURE);
         }
+      memset (&tail[data_size], 0, tail_size - data_size);
 
-      if (0 == chunk)
+      loaded += data_size;
+      if (loaded == size)
         break;
-      if (!XDR_GETBYTES (xdrs, &(*block)[loaded], chunk))
-        return (MR_FAILURE);
-      loaded += chunk;
+      chunk *= 2;
     }
 
-  /* opaque data is padded to a multiple of BYTES_PER_XDR_UNIT */
-  unsigned remainder = size % BYTES_PER_XDR_UNIT;
-  if (remainder != 0)
-    {
-      char crumbs[BYTES_PER_XDR_UNIT];
-      if (!XDR_GETBYTES (xdrs, crumbs, BYTES_PER_XDR_UNIT - remainder))
-        return (MR_FAILURE);
-    }
   return (MR_SUCCESS);
 }
 
@@ -1200,6 +1202,42 @@ xdr_save_pointer (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
 }
 
 /**
+ * Updates nodes of the elements of a pointer that point into an old block of the
+ * elements. A node of an element, or of its field, points into the block that was
+ * current while the element was loaded. Every element is checked, as a block may
+ * return to an address that it has had before.
+ * @param ptrs resizeable array with pointers descriptors
+ * @param idx index of the node of the pointer, the elements are its children
+ * @param block the final block of the elements
+ * @param size size of an element
+ */
+static void
+xdr_move_elements (mr_ra_ptrdes_t * ptrs, mr_idx_t idx, uintptr_t block, size_t size)
+{
+  mr_idx_t element, nodes_count = ptrs->size / sizeof (ptrs->ra[0]);
+
+  for (element = ptrs->ra[idx].first_child; element != MR_NULL_IDX; element = ptrs->ra[element].next, block += size)
+    {
+      /* integers: the old blocks are freed */
+      uintptr_t old = ptrs->ra[element].data.uintptr;
+      if (old == block)
+        continue;
+
+      /* the nodes of an element and of everything in it precede the next element */
+      mr_idx_t node, end = ptrs->ra[element].next;
+      if (MR_NULL_IDX == end)
+        end = nodes_count;
+      for (node = element; node < end; ++node)
+        {
+          /* other nodes of the element point into unrelated objects */
+          uintptr_t offset = ptrs->ra[node].data.uintptr - old;
+          if (offset < size)
+            ptrs->ra[node].data.uintptr = block + offset;
+        }
+    }
+}
+
+/**
  * Loads pointer from binary XDR stream.
  * @param xdrs XDR stream descriptor
  * @param idx index of the node in nodes collection
@@ -1243,84 +1281,57 @@ xdr_load_pointer (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
   if (!xdr_uint32_t (xdrs, &ptrs->ra[idx].MR_SIZE))
     return (MR_FAILURE);
 
-  mr_idx_t count = 0;
-  bool opaque = xdr_is_opaque_data (&ptrs->ra[idx]);
-
-  if (!opaque)
-    {
-      if (fd_.stype.size > 0) /* types with zero size used for dynamics strings allocation */
-        {
-          count = ptrs->ra[idx].MR_SIZE / fd_.stype.size;
-          ptrs->ra[idx].MR_SIZE = count * fd_.stype.size;
-        }
-      else
-        {
-          count = 1;
-          ptrs->ra[idx].MR_SIZE = sizeof (char);
-        }
-    }
-
-  if (ptrs->ra[idx].MR_SIZE <= 0)
+  if (ptrs->ra[idx].MR_SIZE == 0)
     return (MR_FAILURE);
 
-  if (opaque)
+  if (xdr_is_opaque_data (&ptrs->ra[idx]))
     return (xdr_load_opaque (xdrs, data, 0, ptrs->ra[idx].MR_SIZE, 0));
 
+  mr_idx_t count = 1;
+  if (fd_.stype.size == 0) /* types with zero size used for dynamics strings allocation */
+    ptrs->ra[idx].MR_SIZE = sizeof (char);
+  else
+    {
+      if (ptrs->ra[idx].MR_SIZE % fd_.stype.size != 0)
+        {
+          MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_WRONG_ARRAY_SIZE, ptrs->ra[idx].MR_SIZE);
+          return (MR_FAILURE);
+        }
+      count = ptrs->ra[idx].MR_SIZE / fd_.stype.size;
+    }
+
   /*
-    A count from a hostile stream must not allocate memory that the stream
-    does not have. Every element takes at least BYTES_PER_XDR_UNIT bytes of the
-    stream (but elements that are saved as nothing), so a stream in memory
-    bounds the count. A stream of an unknown length allocates a chunk, and the
-    block grows with the elements that are read.
+    The block of the elements grows with the elements that are read, so a count
+    from a hostile stream does not allocate memory that the stream does not have.
   */
   /* the single element of a dynamic string has no size, its block has one byte */
   size_t size = fd_.stype.size ? fd_.stype.size : ptrs->ra[idx].MR_SIZE;
-  size_t capacity = MR_MAX (XDR_LOAD_CHUNK / size, xdr_remaining (xdrs) / BYTES_PER_XDR_UNIT);
-  capacity = MR_MIN ((size_t)count, MR_MAX ((size_t)1, capacity));
-  *data = MR_CALLOC (capacity, size);
-  if (NULL == *data)
-    {
-      MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);
-      return (MR_FAILURE);
-    }
-
-  /* nodes of the elements are added after this index */
-  mr_idx_t first_node = ptrs->size / sizeof (ptrs->ra[0]);
+  mr_rarray_t ra = { .type = "char", };
+  mr_status_t status = MR_SUCCESS;
   mr_idx_t i;
-  for (i = 0; i < count; ++i)
+  for (i = 0; (i < count) && (MR_SUCCESS == status); ++i)
     {
-      if (i == capacity)
+      char * element = xdr_append (&ra, size, i + 1 == count);
+      if (NULL == element)
         {
-          size_t new_capacity = MR_MIN ((size_t)count, XDR_LOAD_GROWTH * capacity);
-          char * old = *data;
-          char * block = MR_CALLOC (new_capacity, size);
-          if (NULL == block)
-            {
-              MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);
-              return (MR_FAILURE);
-            }
-          memcpy (block, old, capacity * size);
-
-          /* nodes of the loaded elements and of their fields point into the old block */
-          mr_idx_t node, nodes_count = ptrs->size / sizeof (ptrs->ra[0]);
-          for (node = first_node; node < nodes_count; ++node)
-            {
-              /* integers: other nodes point into unrelated objects */
-              uintptr_t offset = (uintptr_t)ptrs->ra[node].data.ptr - (uintptr_t)old;
-              if (offset < capacity * size)
-                ptrs->ra[node].data.ptr = block + offset;
-            }
-
-          *data = block;
-          MR_FREE (old);
-          capacity = new_capacity;
+          status = MR_FAILURE;
+          break;
         }
+      /* the loader of a dynamic string replaces the block of its single element */
+      *data = ra.data.ptr;
 
-      if (MR_SUCCESS != xdr_load_inner (*data + i * size, &fd_, xdrs, ptrs, idx))
-        return (MR_FAILURE);
+      /* elements are loaded into zeroed memory */
+      memset (element, 0, size);
+      status = xdr_load_inner (element, &fd_, xdrs, ptrs, idx);
     }
 
-  return (MR_SUCCESS);
+  /*
+    Also on failure: the rollback frees memory through the nodes. The block is
+    taken from the pointer, which has the block of a loaded dynamic string.
+  */
+  xdr_move_elements (ptrs, idx, *(uintptr_t*)data, size);
+
+  return (status);
 }
 
 /**

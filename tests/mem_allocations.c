@@ -134,7 +134,7 @@ TYPEDEF_STRUCT (alloc_root_t,
 #define SAVE_ALLOCATIONS_LIMIT_XML2 (25)
 #define LOAD_ALLOCATIONS_LIMIT_XML2 (114)
 #define SAVE_ALLOCATIONS_LIMIT_XDR (31)
-#define LOAD_ALLOCATIONS_LIMIT_XDR (113)
+#define LOAD_ALLOCATIONS_LIMIT_XDR (119)
 
 static void
 init_items (alloc_root_t * root)

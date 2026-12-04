@@ -239,7 +239,8 @@ TYPEDEF_UNION (hostile_iu_t, (int32_t, i), (float, f));
 TYPEDEF_STRUCT (hostile_union_t, (hostile_iu_t, u));
 
 static long live_allocations = 0;
-static long string_allocations = 0;
+/* blocks that grow from NULL, as strings of a stream do */
+static long new_blocks = 0;
 static void * (*saved_calloc) (const char *, const char *, int, size_t, size_t);
 static void * (*saved_realloc) (const char *, const char *, int, void *, size_t);
 static void (*saved_free) (const char *, const char *, int, void *);
@@ -248,8 +249,6 @@ static void *
 counting_calloc (const char * filename, const char * function, int line, size_t count, size_t size)
 {
   void * ptr = saved_calloc (filename, function, line, count, size);
-  if ((0 == strcmp (function, "xdr_load_string")) || (0 == strcmp (function, "xdr_load_opaque")))
-    ++string_allocations;
   if (ptr)
     ++live_allocations;
   return (ptr);
@@ -260,7 +259,10 @@ counting_realloc (const char * filename, const char * function, int line, void *
 {
   void * ptr = saved_realloc (filename, function, line, old, size);
   if (ptr && !old)
-    ++live_allocations;
+    {
+      ++live_allocations;
+      ++new_blocks;
+    }
   return (ptr);
 }
 
@@ -291,7 +293,7 @@ load_union_discriminator (mr_status_t expected, uint32_t flags, uint32_t length,
   hostile_union_t x;
   memset (&x, 0, sizeof (x));
   live_allocations = 0;
-  string_allocations = 0;
+  new_blocks = 0;
   saved_calloc = mr_conf.mr_mem.calloc;
   saved_realloc = mr_conf.mr_mem.realloc;
   saved_free = mr_conf.mr_mem.free;
@@ -313,15 +315,17 @@ load_union_discriminator (mr_status_t expected, uint32_t flags, uint32_t length,
 START_TEST (union_discriminator_freed) {
   /* the first load initializes the library and allocates its descriptors */
   load_union_discriminator (MR_SUCCESS, 0, 1, "i", true);
-  ck_assert_msg (0 == load_union_discriminator (MR_SUCCESS, 0, 1, "i", true), "valid discriminator leaked");
-  ck_assert_msg (0 == load_union_discriminator (MR_FAILURE, 0, 8, NULL, false), "truncated discriminator leaked");
+  /* a NULL discriminator is rejected before a name is read */
   ck_assert_msg (0 == load_union_discriminator (MR_FAILURE, MR_IS_NULL, 0, NULL, false), "NULL discriminator leaked");
+  long blocks_without_name = new_blocks;
+  ck_assert_msg (0 == load_union_discriminator (MR_SUCCESS, 0, 1, "i", true), "valid discriminator leaked");
+  /* the unions of this test have no strings */
+  ck_assert_msg (blocks_without_name == new_blocks, "a discriminator of a union was allocated");
+  ck_assert_msg (0 == load_union_discriminator (MR_FAILURE, 0, 8, NULL, false), "truncated discriminator leaked");
   ck_assert_msg (0 == load_union_discriminator (MR_FAILURE, 0, 1, "x", true), "unknown discriminator leaked");
   /* names of branches are read to a buffer on the stack, longer names are rejected */
   ck_assert_msg (0 == load_union_discriminator (MR_FAILURE, 0, 8, "iiiiiiii", true), "long discriminator leaked");
   ck_assert_msg (0 == load_union_discriminator (MR_FAILURE, 0, UINT32_MAX, "i", true), "huge discriminator leaked");
-  /* the unions of this test have no strings */
-  ck_assert_msg (0 == string_allocations, "a discriminator of a union was allocated");
 } END_TEST
 
 TYPEDEF_STRUCT (hostile_branch_with_a_name_that_is_longer_than_names_of_all_builtin_types_t,
@@ -344,28 +348,37 @@ START_TEST (long_name_of_registered_pointer_branch) {
 
 TYPEDEF_STRUCT (hostile_string_t, (char *, str));
 
-START_TEST (string_length_that_wraps_rejected) {
-  /* the length plus a terminating zero wraps around to an empty block */
+/* loads a string from the given words of a stream, which must fail, and returns the number of new blocks */
+static long
+load_truncated_string (int count, uint32_t * words)
+{
   XDR xdrs;
   mr_rarray_t ra = { .type = "uint8_t" };
-  uint32_t flags = 0;
-  uint32_t length = UINT32_MAX;
+  int i;
   mr_xdrra_create (&xdrs, &ra, XDR_ENCODE);
-  ck_assert_msg (xdr_uint32_t (&xdrs, &flags), "failed to encode flags");
-  ck_assert_msg (xdr_uint32_t (&xdrs, &length), "failed to encode length");
+  for (i = 0; i < count; ++i)
+    ck_assert_msg (xdr_uint32_t (&xdrs, &words[i]), "failed to encode a word");
 
   hostile_string_t x;
-  /* the first load initializes the library, its allocations are not counted */
-  ck_assert_msg (MR_FAILURE == MR_LOAD_XDR_RA (hostile_string_t, &ra, &x), "load succeeded");
-  saved_calloc = mr_conf.mr_mem.calloc;
-  mr_conf.mr_mem.calloc = counting_calloc;
-  string_allocations = 0;
+  new_blocks = 0;
+  saved_realloc = mr_conf.mr_mem.realloc;
+  mr_conf.mr_mem.realloc = counting_realloc;
   mr_status_t status = MR_LOAD_XDR_RA (hostile_string_t, &ra, &x);
-  mr_conf.mr_mem.calloc = saved_calloc;
+  mr_conf.mr_mem.realloc = saved_realloc;
 
   ck_assert_msg (MR_FAILURE == status, "load succeeded");
-  ck_assert_msg (0 == string_allocations, "a block was allocated for the string");
   MR_FREE (ra.data.ptr);
+  return (new_blocks);
+}
+
+START_TEST (string_length_that_wraps_rejected) {
+  /* the length plus a terminating zero wraps around to an empty block */
+  uint32_t words[] = { 0 /* flags */, UINT32_MAX /* length */, };
+  /* the first load initializes the library, its allocations are not counted */
+  load_truncated_string (2, words);
+  /* a stream without a length fails before the string */
+  long blocks_without_string = load_truncated_string (1, words);
+  ck_assert_msg (blocks_without_string == load_truncated_string (2, words), "a block was allocated for the string");
 } END_TEST
 
 /*
@@ -509,7 +522,45 @@ START_TEST (big_blocks_roundtrip)
   MR_FREE (orig.bytes);
 } END_TEST
 
+/*
+  The block of a dynamic string grows while the string is loaded, and the block
+  of the elements of its pointer grows from nothing. A reference on the string
+  must get the final address. Save does not write such references, so the stream
+  is crafted: the flags and the size of the first pointer, the length and the
+  characters of its string, then the second pointer with the index of the node
+  of the string.
+*/
+TYPEDEF_STRUCT (hostile_dyn_refs_t, (hostile_dyn_t *, str), (hostile_dyn_t *, ref));
+
+START_TEST (reference_on_dynamic_string)
+{
+  static char text[] = "a dynamic string that is much longer than the first byte of its block";
+  /* nodes: 1 is the struct, 2 is str, 3 is the string, 4 is ref */
+  uint32_t str_words[] = { 0, 1, sizeof (text) };
+  uint32_t ref_words[] = { MR_IS_REFERENCE, 3 };
+  XDR xdrs;
+  mr_rarray_t ra = { .type = "uint8_t" };
+  int i;
+
+  mr_xdrra_create (&xdrs, &ra, XDR_ENCODE);
+  for (i = 0; i < sizeof (str_words) / sizeof (str_words[0]); ++i)
+    ck_assert (xdr_uint32_t (&xdrs, &str_words[i]));
+  ck_assert (xdr_opaque (&xdrs, text, sizeof (text)));
+  for (i = 0; i < sizeof (ref_words) / sizeof (ref_words[0]); ++i)
+    ck_assert (xdr_uint32_t (&xdrs, &ref_words[i]));
+
+  hostile_dyn_refs_t x;
+  memset (&x, 0, sizeof (x));
+  ck_assert_msg (MR_SUCCESS == MR_LOAD_XDR_RA (hostile_dyn_refs_t, &ra, &x), "load failed");
+  ck_assert_msg (x.str == x.ref, "the reference does not point on the string");
+  ck_assert_msg (0 == strcmp ((char*)x.str, text), "wrong string");
+
+  MR_FREE_RECURSIVELY (hostile_dyn_refs_t, &x);
+  MR_FREE (ra.data.ptr);
+} END_TEST
+
 MAIN_TEST_SUITE ((valid_char_array_roundtrips, "valid char array round-trips"),
+                 (reference_on_dynamic_string, "a reference on a dynamic string gets its final address"),
                  (odd_length_string_roundtrips, "strings of odd length round-trip through the stream in memory"),
                  (union_discriminator_freed, "a discriminator of a union is freed on every failure"),
                  (long_name_of_registered_pointer_branch, "a long name of a branch of mr_ptr_t loads"),
