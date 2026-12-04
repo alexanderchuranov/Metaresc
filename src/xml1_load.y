@@ -51,6 +51,14 @@
 %param {void * scanner}
 %locations
 
+%initial-action {
+  /* the nodes refer to substrings of the parsed string, which are decoded when they are loaded */
+  mr_load_t * mr_load = MR_LOAD;
+  mr_load->ptrs->str = mr_load->str;
+  mr_load->ptrs->unquote = xml_unquote_string;
+}
+
+
  /* generate include-file with symbols and types */
 %defines
 
@@ -138,24 +146,8 @@ tag: start_tag TOK_XML_OPEN_TAG properties TOK_XML_CLOSE_EMPTY_TAG {
       YYERROR;
     }
 
-  if (memchr ($4.str, '&', $4.length))
-    {
-      char * buf = MR_CALLOC (1, $4.length + sizeof (char));
-      if (NULL == buf)
-        {
-          MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);
-          YYERROR;
-        }
-      xml_unquote_string (&$4, buf);
-      mr_load->ptrs->ra[mr_load->parent].value_type = MR_VT_STRING;
-      mr_load->ptrs->ra[mr_load->parent].vt_string = buf;
-    }
-  else
-    {
-      mr_load->ptrs->ra[mr_load->parent].value_type = MR_VT_SUBSTR_POS;
-      mr_load->ptrs->ra[mr_load->parent].vt_substr_pos.offset = $4.str - mr_load->buf;
-      mr_load->ptrs->ra[mr_load->parent].vt_substr_pos.length = $4.length;
-    }
+  if (MR_SUCCESS != mr_load_set_substr (mr_load->ptrs, mr_load->parent, $4.str - mr_load->buf, $4.length))
+    { YYERROR; }
 
   mr_load->parent = mr_load->ptrs->ra[mr_load->parent].parent;
  }

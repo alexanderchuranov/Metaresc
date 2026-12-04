@@ -12,6 +12,7 @@
 #include <metaresc.h>
 #include <mr_stringify.h>
 #include <mr_save.h>
+#include <mr_load.h>
 
 #define MR_XML1_DOCUMENT_HEADER "<?xml version=\"1.0\"?>"
 
@@ -43,14 +44,14 @@ TYPEDEF_STRUCT (mr_xml_esc_t,
 
 /**
  * XML unquote function. Replace XML special characters aliases on a source characters.
- * @param str input string
- * @param length length of the input string
- * @return XML unquoted string
+ * @param src input substring
+ * @param dst buffer of the result and its size, the result is truncated to it and is zero terminated if shorter
+ * @return length of the whole result, which is not longer than the input
  */
-void
-xml_unquote_string (mr_substr_t * substr, char * dst)
+size_t
+xml_unquote_string (mr_substr_t * src, mr_substr_t * dst)
 {
-  typeof (substr->length) i, length = 0;
+  typeof (src->length) i, length = 0;
   /*
     The entities of esc_char_map by the letter after '&'. The table is constant,
     so loaders in several threads do not build it at the same time.
@@ -63,20 +64,20 @@ xml_unquote_string (mr_substr_t * substr, char * dst)
     XML_ESC ('q', "&quot;", '"'),
   };
 
-  for (i = 0; i < substr->length; ++i)
-    if (substr->str[i] != '&')
-      dst[length++] = substr->str[i];
+  for (i = 0; i < src->length; ++i)
+    if (src->str[i] != '&')
+      MR_UNQUOTE_PUT (dst, length, src->str[i]);
     else
       {
         /* the escape sequence for the messages, strncpy does not terminate a copy of the full size */
         char esc[ESC_SIZE + 1];
-        strncpy (esc, &substr->str[i], sizeof (esc) - 1);
+        strncpy (esc, &src->str[i], sizeof (esc) - 1);
         esc[sizeof (esc) - 1] = 0;
         char * semicolon = strchr (esc, ';');
         if (semicolon)
           semicolon[1] = 0;
 
-        if ('#' == substr->str[i + 1])
+        if ('#' == src->str[i + 1])
           {
             int32_t code = 0;
             int size = 0;
@@ -85,31 +86,34 @@ xml_unquote_string (mr_substr_t * substr, char * dst)
               Without the size the loop would not advance and would write past the end of dst.
             */
             /* a reference has a hexadecimal or a decimal code point, up to U+10FFFF */
-            int scanned = ('x' == substr->str[i + 2]) ?
-              sscanf (&substr->str[i], "&#x%6X;%n", &code, &size) :
-              sscanf (&substr->str[i], "&#%7d;%n", &code, &size);
+            int scanned = ('x' == src->str[i + 2]) ?
+              sscanf (&src->str[i], "&#x%6X;%n", &code, &size) :
+              sscanf (&src->str[i], "&#%7d;%n", &code, &size);
             if ((1 != scanned) || (size <= 0))
               {
                 MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_WRONG_XML_ESC, esc);
-                dst[length++] = substr->str[i];
+                MR_UNQUOTE_PUT (dst, length, src->str[i]);
               }
             else
               {
                 i += size - 1; /* one more +1 in the loop */
                 /* a reference is a Unicode code point, written in UTF-8; it is not longer than the reference */
-                length += mr_utf8_encode (code, &dst[length]);
+                char utf8[sizeof (uint32_t) + 1];
+                int k, utf8_size = mr_utf8_encode (code, utf8);
+                for (k = 0; k < utf8_size; ++k)
+                  MR_UNQUOTE_PUT (dst, length, utf8[k]);
               }
           }
         else
           {
             bool found = false;
-            unsigned char hash = tolower (substr->str[i + 1]);
+            unsigned char hash = tolower (src->str[i + 1]);
             if (esc_seq_hash[hash].esc_seq)
-              if (0 == strncasecmp (&substr->str[i + 2],
+              if (0 == strncasecmp (&src->str[i + 2],
                                     &esc_seq_hash[hash].esc_seq[2],
                                     esc_seq_hash[hash].length - 2))
                 {
-                  dst[length++] = esc_seq_hash[hash].symbol;
+                  MR_UNQUOTE_PUT (dst, length, esc_seq_hash[hash].symbol);
                   i += esc_seq_hash[hash].length - 1; /* one more increase in the loop */
                   found = true;
                 }
@@ -117,11 +121,12 @@ xml_unquote_string (mr_substr_t * substr, char * dst)
             if (!found)
               {
                 MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNKNOWN_XML_ESC, esc);
-                dst[length++] = substr->str[i];
+                MR_UNQUOTE_PUT (dst, length, src->str[i]);
               }
           }
       }
-  dst[length] = 0;
+  MR_UNQUOTE_END (dst, length);
+  return (length);
 }
 
 #define COMPLEX_REAL_IMAG_DELIMITER " + "

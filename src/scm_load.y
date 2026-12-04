@@ -28,38 +28,43 @@
  }
 
 %code {
-  static void
-    scm_unquote_str (mr_substr_t * substr, char * dst)
+  /* public: pointers on functions are serialized by the names that dladdr resolves */
+  size_t
+    scm_unquote_str (mr_substr_t * src, mr_substr_t * dst)
   {
-    typeof (substr->length) i, length;
+    typeof (src->length) i, length;
 
-    if (NULL == substr->str)
-      return;
+    if (NULL == src->str)
+      {
+        MR_UNQUOTE_END (dst, 0);
+        return (0);
+      }
   
     length = 0;
-    for (i = 0; i < substr->length; ++i)
+    for (i = 0; i < src->length; ++i)
       {
-        if ('\\' == substr->str[i])
+        if ('\\' == src->str[i])
           {
-            int c = mr_unesc_char_map[(unsigned char)substr->str[++i]];
+            int c = mr_unesc_char_map[(unsigned char)src->str[++i]];
             int size;
             if (c)
-              dst[length++] = c;
+              MR_UNQUOTE_PUT (dst, length, c);
             /* save writes characters as \x%02x; the closing ';' is skipped only if it is there */
-            else if (1 == sscanf (&substr->str[i], "x%2x%n", &c, &size))
+            else if (1 == sscanf (&src->str[i], "x%2x%n", &c, &size))
               {
                 i += size - 1; /* one more +1 in the loop */
-                if ((i + 1 < substr->length) && (';' == substr->str[i + 1]))
+                if ((i + 1 < src->length) && (';' == src->str[i + 1]))
                   ++i;
-                dst[length++] = c;
+                MR_UNQUOTE_PUT (dst, length, c);
               }
             else
-              dst[length++] = substr->str[i];
+              MR_UNQUOTE_PUT (dst, length, src->str[i]);
           }
         else
-          dst[length++] = substr->str[i];
+          MR_UNQUOTE_PUT (dst, length, src->str[i]);
       }
-    dst[length] = 0;
+    MR_UNQUOTE_END (dst, length);
+    return (length);
   }
  
  }
@@ -68,6 +73,14 @@
 %define api.pure full
 %param {void * scanner}
 %locations
+
+%initial-action {
+  /* the nodes refer to substrings of the parsed string, which are decoded when they are loaded */
+  mr_load_t * mr_load = MR_LOAD;
+  mr_load->ptrs->str = mr_load->str;
+  mr_load->ptrs->unquote = scm_unquote_str;
+}
+
  /* generate include-file with symbols and types */
 %defines
 
@@ -150,24 +163,8 @@ compaund
 }
 | TOK_SCM_STRING {
   mr_load_t * mr_load = MR_LOAD;
-  if (memchr ($1.str, '\\', $1.length))
-    {
-      char * buf = MR_CALLOC (1, $1.length + sizeof (char));
-      if (NULL == buf)
-        {
-          MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);
-          YYERROR;
-        }
-      scm_unquote_str (&$1, buf);
-      mr_load->ptrs->ra[mr_load->parent].value_type = MR_VT_STRING;
-      mr_load->ptrs->ra[mr_load->parent].vt_string = buf;
-    }
-  else
-    {
-      mr_load->ptrs->ra[mr_load->parent].value_type = MR_VT_SUBSTR_POS;
-      mr_load->ptrs->ra[mr_load->parent].vt_substr_pos.offset = $1.str - mr_load->buf;
-      mr_load->ptrs->ra[mr_load->parent].vt_substr_pos.length = $1.length;
-    }
+  if (MR_SUCCESS != mr_load_set_substr (mr_load->ptrs, mr_load->parent, $1.str - mr_load->buf, $1.length))
+    { YYERROR; }
 }
 | TOK_SCM_FALSE {
   mr_load_t * mr_load = MR_LOAD;

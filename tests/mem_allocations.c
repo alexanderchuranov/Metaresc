@@ -97,11 +97,119 @@ START_TEST (mem_allocation_complexity_mr_save) {
 
 ALL_METHODS (CHECK_MEM_OPS_COMPLEXITY);
 
+#define ITEMS_COUNT (100)
+
+TYPEDEF_ENUM (alloc_color_t, ALLOC_RED, ALLOC_GREEN, ALLOC_BLUE);
+TYPEDEF_UNION (alloc_num_t, (int32_t, i), (double, d));
+TYPEDEF_STRUCT (alloc_item_t,
+                (int32_t, id),
+                (char *, name),
+                (char, tag, [8]),
+                (alloc_color_t, color),
+                (long double, ld),
+                (alloc_num_t, num, , "num_kind"),
+                (int32_t, num_kind),
+                );
+TYPEDEF_STRUCT (alloc_root_t,
+                (alloc_item_t *, items, , , { "items_count" }, "count_field_name"),
+                (size_t, items_count),
+                (alloc_item_t *, first),
+                );
+
+/*
+  The most allocations that save and load of ITEMS_COUNT items may make. A load
+  allocates the name of every item, and the rest are the items and the arrays of
+  nodes and indexes, so a value of a document must not cost an allocation.
+*/
+#define SAVE_ALLOCATIONS_LIMIT_CINIT (33)
+#define LOAD_ALLOCATIONS_LIMIT_CINIT (114)
+#define SAVE_ALLOCATIONS_LIMIT_JSON (33)
+#define LOAD_ALLOCATIONS_LIMIT_JSON (122)
+#define SAVE_ALLOCATIONS_LIMIT_XML1 (31)
+#define LOAD_ALLOCATIONS_LIMIT_XML1 (114)
+#define SAVE_ALLOCATIONS_LIMIT_SCM (33)
+#define LOAD_ALLOCATIONS_LIMIT_SCM (114)
+#define SAVE_ALLOCATIONS_LIMIT_YAML (22)
+#define LOAD_ALLOCATIONS_LIMIT_YAML (115)
+#define SAVE_ALLOCATIONS_LIMIT_XML2 (25)
+#define LOAD_ALLOCATIONS_LIMIT_XML2 (114)
+#define SAVE_ALLOCATIONS_LIMIT_XDR (31)
+#define LOAD_ALLOCATIONS_LIMIT_XDR (113)
+
+static void
+init_items (alloc_root_t * root)
+{
+  static alloc_item_t items[ITEMS_COUNT];
+  static char names[ITEMS_COUNT][16];
+  int i;
+  for (i = 0; i < ITEMS_COUNT; ++i)
+    {
+      snprintf (names[i], sizeof (names[i]), "item%d", i);
+      /* zeros at the end of the tag are escaped by some of the formats */
+      items[i] = (alloc_item_t){ .id = i, .name = names[i], .tag = "tag", .color = ALLOC_BLUE, .ld = 1.5, .num.d = 2.5, .num_kind = 1, };
+    }
+  *root = (alloc_root_t){ .items = items, .items_count = ITEMS_COUNT, .first = &items[0], };
+}
+
+static void
+start_allocations_count (void)
+{
+  mr_mem = mr_conf.mr_mem;
+  mr_malloc_cnt = mr_realloc_cnt = 0;
+  mr_conf.mr_mem.calloc = _calloc;
+  mr_conf.mr_mem.realloc = _realloc;
+}
+
+static int
+stop_allocations_count (void)
+{
+  mr_conf.mr_mem = mr_mem;
+  return (mr_malloc_cnt + mr_realloc_cnt);
+}
+
+#define CHECK_ALLOCATIONS_COUNT(METHOD, ...)                            \
+  START_TEST (allocations_count_ ## METHOD) {                           \
+    alloc_root_t orig;                                                  \
+    int pass;                                                           \
+    init_items (&orig);                                                 \
+    mr_conf_init ();                                                    \
+    /* the first pass makes the allocations of a lazy initialization */ \
+    for (pass = 0; pass < 2; ++pass)                                    \
+      {                                                                 \
+        alloc_root_t x;                                                 \
+        start_allocations_count ();                                     \
+        mr_rarray_t ra = MR_SAVE_ ## METHOD ## _RA (alloc_root_t, &orig); \
+        int save_count = stop_allocations_count ();                     \
+        ck_assert_msg (ra.data.ptr != NULL, "save failed for " #METHOD); \
+        start_allocations_count ();                                     \
+        mr_status_t status = MR_LOAD_ ## METHOD ## _RA (alloc_root_t, &ra, &x); \
+        int load_count = stop_allocations_count ();                     \
+        ck_assert_msg (MR_SUCCESS == status, "load failed for " #METHOD); \
+        ck_assert_msg (0 == MR_CMP_STRUCTS (alloc_root_t, &orig, &x), "loaded values differ for " #METHOD); \
+        if (pass > 0)                                                   \
+          {                                                             \
+            ck_assert_msg ((save_count > 0) && (save_count <= SAVE_ALLOCATIONS_LIMIT_ ## METHOD), \
+                           "%d allocations in save of " #METHOD, save_count); \
+            ck_assert_msg ((load_count > ITEMS_COUNT) && (load_count <= LOAD_ALLOCATIONS_LIMIT_ ## METHOD), \
+                           "%d allocations in load of " #METHOD, load_count); \
+          }                                                             \
+        MR_FREE_RECURSIVELY (alloc_root_t, &x);                         \
+        MR_FREE (ra.data.ptr);                                          \
+      }                                                                 \
+  } END_TEST
+
+ALL_METHODS (CHECK_ALLOCATIONS_COUNT);
+
+#define ALLOCATIONS_COUNT(METHOD) MR_IF_ELSE (MR_IS_EMPTY (METHOD)) ()  \
+    ((allocations_count_ ## METHOD,                                     \
+      "number of memory allocations of save and load of 100 items for " #METHOD),)
+
 #define MEM_OPS_COMPLEXITY(METHOD) MR_IF_ELSE (MR_IS_EMPTY (METHOD)) ()	\
     ((mem_allocation_complexity_ ## METHOD,				\
       "test number of memory allocations for " #METHOD),)
 
 MAIN_TEST_SUITE (
                  MR_FOREACH (MEM_OPS_COMPLEXITY, TEST_METHODS)
+                 MR_FOREACH (ALLOCATIONS_COUNT, TEST_METHODS)
                  (mem_allocation_complexity_mr_save, "test number of memory allocations for MR_SAVE")
                  );

@@ -1530,6 +1530,10 @@ extern mr_status_t mr_xml1_load (char * str, mr_ra_ptrdes_t * ptrs);
 extern mr_status_t mr_cinit_load (char * str, mr_ra_ptrdes_t * ptrs);
 extern mr_status_t mr_json_load (char * str, mr_ra_ptrdes_t * ptrs);
 extern mr_status_t mr_scm_load (char * str, mr_ra_ptrdes_t * ptrs);
+/* unquote functions of the parsers, public to be resolved by dladdr */
+extern size_t cinit_unquote_str (mr_substr_t * src, mr_substr_t * dst);
+extern size_t json_unquote_str (mr_substr_t * src, mr_substr_t * dst);
+extern size_t scm_unquote_str (mr_substr_t * src, mr_substr_t * dst);
 #endif /* HAVE_BISON_FLEX */
 
 extern void * mr_calloc (const char * filename, const char * function, int line, size_t count, size_t size);
@@ -1542,6 +1546,7 @@ extern mr_idx_t mr_add_ptr_to_list (mr_ra_ptrdes_t * ptrs);
 extern mr_idx_t mr_last_child_for_parent (mr_ra_ptrdes_t * ptrs, mr_idx_t parent);
 extern void mr_add_child (mr_ra_ptrdes_t * ptrs, mr_idx_t parent, mr_idx_t child);
 extern mr_status_t mr_load_add_child (mr_ra_ptrdes_t * ptrs, mr_idx_t parent, mr_idx_t child);
+extern mr_status_t mr_load_set_substr (mr_ra_ptrdes_t * ptrs, mr_idx_t idx, size_t offset, size_t length);
 extern mr_status_t mr_load_set_reference (mr_ra_ptrdes_t * ptrs, mr_idx_t idx, mr_idx_t ref_idx, mr_ptrdes_flags_t flag);
 extern void mr_detect_type (mr_fd_t * fdp);
 extern char * mr_ptr_detect_type (char * filename, char * varname, ...);
@@ -1573,7 +1578,7 @@ extern void * mr_rarray_allocate_element (void ** data, ssize_t * size, ssize_t 
 extern int __attribute__ ((format (printf, 2, 3))) mr_ra_printf (mr_rarray_t * rarray, const char * format, ...);
 extern int mr_print_value (FILE * fd, mr_type_t mr_type, mr_type_t mr_type_aux, mr_type_class_t mr_type_class, ssize_t size, char * type, char * method, ...);
 extern mr_fd_t * mr_get_any_fd_by_name (const char * name, const char * type);
-extern void xml_unquote_string (mr_substr_t * substr, char * dst);
+extern size_t xml_unquote_string (mr_substr_t * src, mr_substr_t * dst);
 #define mr_ptrs_dfs(ptrs, processor, context, ...) mr_ptrs_dfs_impl (ptrs, processor, context, MR_IF_ELSE (MR_IS_EMPTY (__VA_ARGS__)) (1) (__VA_ARGS__))
 extern mr_status_t mr_ptrs_dfs_impl (mr_ptrdes_t * ptrs, mr_ptrdes_processor_t processor, mr_ptr_t context, mr_idx_t start);
 extern void mr_remove_empty_nodes (mr_ptrdes_t * ptrs);

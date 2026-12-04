@@ -31,4 +31,26 @@ extern mr_status_t mr_load_func (mr_idx_t, mr_ra_ptrdes_t *);
 extern void mr_free_ptrdes_values (mr_ra_ptrdes_t *);
 extern mr_status_t mr_validate_load (mr_ra_ptrdes_t *);
 
+/**
+ * Appends a character to the result of an unquote function.
+ * @param DST substring with the buffer of the result and its size
+ * @param LENGTH variable with the length of the result, which counts also the characters that do not fit
+ * @param CHAR character
+ */
+#define MR_UNQUOTE_PUT(DST, LENGTH, CHAR) ({ \
+      if ((LENGTH) < (DST)->length)          \
+        (DST)->str[LENGTH] = (CHAR);         \
+      ++(LENGTH);                            \
+    })
+
+/**
+ * Terminates the result of an unquote function if there is a place for a zero.
+ * @param DST substring with the buffer of the result and its size
+ * @param LENGTH length of the result
+ */
+#define MR_UNQUOTE_END(DST, LENGTH) ({ \
+      if ((LENGTH) < (DST)->length)    \
+        (DST)->str[LENGTH] = 0;        \
+    })
+
 #endif /* _MR_LOAD_H_ */

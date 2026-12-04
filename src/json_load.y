@@ -25,47 +25,55 @@
 
 %code {
 
-  static void
-    json_unquote_str (mr_substr_t * substr, char * dst)
+  /* public: pointers on functions are serialized by the names that dladdr resolves */
+  size_t
+    json_unquote_str (mr_substr_t * src, mr_substr_t * dst)
   {
-    typeof (substr->length) i, length = 0;
+    typeof (src->length) i, length = 0;
 
-    if (NULL == substr->str)
-      return;
-
-    for (i = 0; i < substr->length; ++i)
+    if (NULL == src->str)
       {
-	if ('\\' == substr->str[i])
+        MR_UNQUOTE_END (dst, 0);
+        return (0);
+      }
+
+    for (i = 0; i < src->length; ++i)
+      {
+	if ('\\' == src->str[i])
 	  {
-	    int c = mr_unesc_char_map[(unsigned char)substr->str[++i]];
+	    int c = mr_unesc_char_map[(unsigned char)src->str[++i]];
 	    int size;
 	    if (c > 0)
-	      dst[length++] = c;
-	    else if (1 == sscanf (&substr->str[i], "u%04x%n", &c, &size))
+	      MR_UNQUOTE_PUT (dst, length, c);
+	    else if (1 == sscanf (&src->str[i], "u%04x%n", &c, &size))
 	      {
 		uint32_t code = c;
 		i += size - 1;
 		/* a character above U+FFFF is a pair of surrogates \uD8xx\uDCxx */
-		if ((code >= 0xD800) && (code < 0xDC00) && (i + 2 < substr->length)
-		    && ('\\' == substr->str[i + 1]) && ('u' == substr->str[i + 2]))
+		if ((code >= 0xD800) && (code < 0xDC00) && (i + 2 < src->length)
+		    && ('\\' == src->str[i + 1]) && ('u' == src->str[i + 2]))
 		  {
 		    int low, low_size;
-		    if ((1 == sscanf (&substr->str[i + 2], "u%04x%n", &low, &low_size)) && (low >= 0xDC00) && (low < 0xE000))
+		    if ((1 == sscanf (&src->str[i + 2], "u%04x%n", &low, &low_size)) && (low >= 0xDC00) && (low < 0xE000))
 		      {
 			code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
 			i += low_size + 1;
 		      }
 		  }
 		/* the code point is written in UTF-8, which is not longer than the escape */
-		length += mr_utf8_encode (code, &dst[length]);
+		char utf8[sizeof (uint32_t) + 1];
+		int k, utf8_size = mr_utf8_encode (code, utf8);
+		for (k = 0; k < utf8_size; ++k)
+		  MR_UNQUOTE_PUT (dst, length, utf8[k]);
 	      }
 	    else
-	      dst[length++] = substr->str[i];
+	      MR_UNQUOTE_PUT (dst, length, src->str[i]);
 	  }
 	else
-	  dst[length++] = substr->str[i];
+	  MR_UNQUOTE_PUT (dst, length, src->str[i]);
       }
-    dst[length] = 0;
+    MR_UNQUOTE_END (dst, length);
+    return (length);
   }
 
  }
@@ -74,6 +82,14 @@
 %define api.pure full
 %param {void * scanner}
 %locations
+
+%initial-action {
+  /* the nodes refer to substrings of the parsed string, which are decoded when they are loaded */
+  mr_load_t * mr_load = MR_LOAD;
+  mr_load->ptrs->str = mr_load->str;
+  mr_load->ptrs->unquote = json_unquote_str;
+}
+
  /* generate include-file with symbols and types */
 %defines
 
@@ -114,24 +130,8 @@ start_node: {
 value: object | array
 | TOK_JSON_STRING {
   mr_load_t * mr_load = MR_LOAD;
-  if (memchr ($1.str, '\\', $1.length))
-    {
-      char * buf = MR_CALLOC (1, $1.length + sizeof (char));
-      if (NULL == buf)
-        {
-          MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);
-          YYERROR;
-        }
-      json_unquote_str (&$1, buf);
-      mr_load->ptrs->ra[mr_load->parent].value_type = MR_VT_STRING;
-      mr_load->ptrs->ra[mr_load->parent].vt_string = buf;
-    }
-  else
-    {
-      mr_load->ptrs->ra[mr_load->parent].value_type = MR_VT_SUBSTR_POS;
-      mr_load->ptrs->ra[mr_load->parent].vt_substr_pos.offset = $1.str - mr_load->buf;
-      mr_load->ptrs->ra[mr_load->parent].vt_substr_pos.length = $1.length;
-    }
+  if (MR_SUCCESS != mr_load_set_substr (mr_load->ptrs, mr_load->parent, $1.str - mr_load->buf, $1.length))
+    { YYERROR; }
  }
 | TOK_JSON_NUMBER {
   mr_load_t * mr_load = MR_LOAD;

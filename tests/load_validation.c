@@ -2,6 +2,7 @@
 #include <metaresc.h>
 #include <regression.h>
 #include <mr_load.h>
+#include <mr_stringify.h>
 
 /*
   The type of the data in mr_res_t is defined by the text field `type`, which
@@ -633,6 +634,114 @@ START_TEST (load_long_enum_name) {
   ck_assert_msg (MR_FAILURE == MR_LOAD_CINIT (lv_long_enum_t, unknown, &x), "a name of %zu characters was loaded", sizeof (unknown));
 } END_TEST
 
+typedef char quoted_big_t[3 << 12];
+
+TYPEDEF_STRUCT (quoted_t,
+                (char *, str),
+                (char *, long_str),
+                (char, tag, [8]),
+                (quoted_big_t, big),
+                (char, c));
+
+static long parser_allocations = 0;
+static long loader_allocations = 0;
+static void * (*saved_calloc) (const char *, const char *, int, size_t, size_t);
+
+static void *
+counting_calloc (const char * filename, const char * function, int line, size_t count, size_t size)
+{
+  /* the grammars do not copy values with escapes */
+  if (strstr (filename, "_load.y"))
+    ++parser_allocations;
+  if (strstr (filename, "mr_load.c"))
+    ++loader_allocations;
+  return (saved_calloc (filename, function, line, count, size));
+}
+
+#define LOAD_QUOTED(METHOD) do {                                        \
+    char * saved = MR_SAVE_ ## METHOD (quoted_t, &orig);                \
+    ck_assert_msg (saved != NULL, "save failed for " #METHOD);          \
+    static quoted_t x;                                                  \
+    saved_calloc = mr_conf.mr_mem.calloc;                               \
+    mr_conf.mr_mem.calloc = counting_calloc;                            \
+    parser_allocations = 0;                                             \
+    loader_allocations = 0;                                             \
+    mr_status_t status = MR_LOAD_ ## METHOD (quoted_t, saved, &x);      \
+    mr_conf.mr_mem.calloc = saved_calloc;                               \
+    ck_assert_msg (MR_SUCCESS == status, "load failed for " #METHOD);   \
+    ck_assert_msg ((0 == strcmp (orig.str, x.str)) && (0 == strcmp (orig.long_str, x.long_str)) \
+                   && (0 == memcmp (orig.tag, x.tag, sizeof (x.tag))) && (orig.c == x.c) \
+                   && (0 == strcmp (orig.big, x.big)),                  \
+                   "loaded values differ for " #METHOD);                \
+    ck_assert_msg (0 == parser_allocations, "%ld allocations in the parser of " #METHOD, parser_allocations); \
+    /* only the strings of the structure, char arrays are decoded in place */ \
+    ck_assert_msg (2 == loader_allocations, "%ld allocations in the loader of " #METHOD, loader_allocations); \
+    MR_FREE_RECURSIVELY (quoted_t, &x);                                 \
+    MR_FREE (saved);                                                    \
+  } while (0)
+
+START_TEST (quoted_values_load) {
+  /* values with escapes that are shorter and longer than a memory page */
+  static char long_str[3 << 12];
+  size_t i;
+  for (i = 0; i < sizeof (long_str) - 1; ++i)
+    long_str[i] = "a&<\"\\\n"[i % 6];
+
+  static quoted_t orig = { .str = "<a & \"b\"\\>\n", .tag = "\t", .c = '&' };
+  orig.long_str = long_str;
+  memcpy (orig.big, long_str, sizeof (orig.big) - 1);
+  LOAD_QUOTED (CINIT);
+#ifdef HAVE_BISON_FLEX
+  LOAD_QUOTED (JSON);
+  LOAD_QUOTED (SCM);
+  LOAD_QUOTED (XML1);
+#endif /* HAVE_BISON_FLEX */
+} END_TEST
+
+typedef char quoted_small_t[4];
+TYPEDEF_STRUCT (quoted_limits_t,
+                (quoted_small_t, small),
+                (int32_t, canary),
+                (int32_t, number),
+                (char, c));
+
+START_TEST (quoted_values_decoded_in_place) {
+  quoted_limits_t x;
+  /* a char array takes as many decoded chars as fit, and the next field is not overwritten */
+  ck_assert_msg (MR_SUCCESS == MR_LOAD_CINIT (quoted_limits_t, "{ .small = \"\\t\\t\\t\\t\\t\\t\", .canary = 7 }", &x), "load failed");
+  ck_assert_msg ((0 == memcmp (x.small, "\t\t\t\t", sizeof (x.small))) && (7 == x.canary), "wrong truncation");
+#ifdef HAVE_BISON_FLEX
+  /* numbers and chars are decoded before they are parsed */
+  ck_assert_msg (MR_SUCCESS == MR_LOAD_XML1 (quoted_limits_t, "<?xml version=\"1.0\"?>\n<q><small>a&amp;</small><number>&#x34;&#x32;</number><c>&lt;</c></q>", &x), "load failed");
+  ck_assert_msg ((0 == strcmp (x.small, "a&")) && (42 == x.number) && ('<' == x.c), "wrong decoded values");
+#endif /* HAVE_BISON_FLEX */
+} END_TEST
+
+#ifdef HAVE_BISON_FLEX
+START_TEST (unquote_functions_resolved) {
+  /* a parser sets the decoder of its strings, and the decoder is serialized by its name */
+  struct { mr_status_t (*load) (char *, mr_ra_ptrdes_t *); char * text; char * name; } parsers[] = {
+    { mr_cinit_load, "{}", "cinit_unquote_str" },
+    { mr_json_load, "{}", "json_unquote_str" },
+    { mr_scm_load, "()", "scm_unquote_str" },
+    { mr_xml1_load, "<?xml version=\"1.0\"?>\n<x></x>", "xml_unquote_string" },
+  };
+  size_t i;
+  mr_conf_init ();
+  for (i = 0; i < sizeof (parsers) / sizeof (parsers[0]); ++i)
+    {
+      mr_ra_ptrdes_t ptrs = {};
+      mr_add_ptr_to_list (&ptrs);
+      ck_assert_msg (MR_SUCCESS == parsers[i].load (parsers[i].text, &ptrs), "parse failed for %s", parsers[i].name);
+      ck_assert_msg ((ptrs.str == parsers[i].text) && (NULL != ptrs.unquote), "the parser did not set the string of %s", parsers[i].name);
+      const char * name = mr_serialize_func (ptrs.unquote);
+      ck_assert_msg ((NULL != name) && (0 == strcmp (name, parsers[i].name)),
+                     "%s resolved as %s", parsers[i].name, name ? name : "NULL");
+      mr_free_load_values (&ptrs);
+    }
+} END_TEST
+#endif /* HAVE_BISON_FLEX */
+
 MAIN_TEST_SUITE ((cinit_load_reference_index_is_not_node_index, "size of a reference is checked against the node it resolves to"),
                  (load_duplicate_reference_index, "two nodes with the same reference index are rejected"),
                  (ref_idx_set_save, "the set of reference indexes is serializable"),
@@ -657,4 +766,10 @@ MAIN_TEST_SUITE ((cinit_load_reference_index_is_not_node_index, "size of a refer
                  (union_elements_round_trip, "union elements of arrays and pointers are saved and loaded"),
                  (cinit_load_oversized_resource, "load of a resource with data larger than its size fails"),
                  (sized_array_round_trip, "arrays limited by a size field are saved and loaded"),
-                 (cinit_load_sized_array, "size field of a loaded array must match the number of elements"));
+                 (cinit_load_sized_array, "size field of a loaded array must match the number of elements"),
+                 (quoted_values_load, "values with escapes are decoded when they are loaded"),
+                 (quoted_values_decoded_in_place, "values with escapes are limited by the destination")
+#ifdef HAVE_BISON_FLEX
+                 , (unquote_functions_resolved, "unquote functions of the parsers are resolved by name")
+#endif /* HAVE_BISON_FLEX */
+                 );

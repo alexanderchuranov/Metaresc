@@ -636,6 +636,8 @@ TYPEDEF_STRUCT (mr_ptrdes_t, ATTRIBUTES ( , "pointer descriptor type"),
                 END_ANON_UNION ("value_type"),
                 );
 
+TYPEDEF_FUNC (size_t, mr_unquote_t, (mr_substr_t * /* src */, mr_substr_t * /* dst */), ATTRIBUTES ( , "decodes escapes of a substring and returns the length of the result, which is not longer"));
+
 TYPEDEF_STRUCT (mr_ra_ptrdes_t, ATTRIBUTES ( , "mr_ptrdes_t resizable array"),
                 (mr_ptrdes_t *, ra, , "resizable array with descriptors of saved elements",
 		 { .size_field_offset = offsetof (mr_ra_ptrdes_t, size) }, "size_field_offset"),
@@ -643,6 +645,7 @@ TYPEDEF_STRUCT (mr_ra_ptrdes_t, ATTRIBUTES ( , "mr_ptrdes_t resizable array"),
                 VOID (ssize_t, alloc_size, , "allocated size of resizable array"),
                 (mr_idx_t, last_child, , "last added child index"),
                 (char *, str, , "string to parse"),
+                (mr_unquote_t, unquote, , "decodes the substrings of the parsed string, NULL if they have no escapes"),
                 );
 
 TYPEDEF_ENUM (mr_dfs_order_t,
@@ -675,6 +678,7 @@ TYPEDEF_STRUCT (mr_lloc_t, ATTRIBUTES ( , "parser location"),
 
 TYPEDEF_STRUCT (mr_load_t, ATTRIBUTES ( , "Metaresc load parser data"),
                 (mr_ra_ptrdes_t *, ptrs, , "resizable array with mr_ptrdes_t"),
+                (char *, str, , "parsed string"),
                 (char *, buf, , "parser internal buffer"),
                 (mr_lloc_t, lloc, , "current location of parser"),
                 (mr_idx_t, parent, , "index of current parent"),

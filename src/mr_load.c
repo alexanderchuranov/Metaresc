@@ -415,6 +415,31 @@ mr_load_add_child (mr_ra_ptrdes_t * ptrs, mr_idx_t parent, mr_idx_t child)
 }
 
 /**
+ * Sets the value of a node to a substring of the parsed string. Its escapes
+ * are decoded when the node is loaded.
+ * @param ptrs array with descriptors of loaded data
+ * @param idx index of the node
+ * @param offset offset of the substring in the parsed string
+ * @param length length of the substring
+ * @return status, failure if the position does not fit the node
+ */
+mr_status_t
+mr_load_set_substr (mr_ra_ptrdes_t * ptrs, mr_idx_t idx, size_t offset, size_t length)
+{
+  mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
+
+  ptrdes->value_type = MR_VT_SUBSTR_POS;
+  ptrdes->vt_substr_pos.offset = offset;
+  ptrdes->vt_substr_pos.length = length;
+  if ((ptrdes->vt_substr_pos.offset != offset) || (ptrdes->vt_substr_pos.length != length))
+    {
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_STRING_TRUNCATED);
+      return (MR_FAILURE);
+    }
+  return (MR_SUCCESS);
+}
+
+/**
  * Marks a node of a document as a reference. CINIT and SCM read the annotation
  * of a reference after the value, so the node may already have child nodes,
  * or be marked as a reference by another annotation. The reference index
@@ -436,6 +461,86 @@ mr_load_set_reference (mr_ra_ptrdes_t * ptrs, mr_idx_t idx, mr_idx_t ref_idx, mr
   ptrs->ra[idx].first_child = ref_idx;
   ptrs->ra[idx].flags |= flag;
   return (MR_SUCCESS);
+}
+
+/* substrings shorter than a memory page are decoded on the stack for parsing of a value */
+#define MR_UNQUOTE_STACK_SIZE (1 << 12)
+
+/**
+ * Unquote function of strings without escapes, copies the substring.
+ * @param src substring
+ * @param dst buffer of the result and its size, the result is truncated to it and is zero terminated if shorter
+ * @return length of the substring
+ */
+static size_t
+mr_substr_copy (mr_substr_t * src, mr_substr_t * dst)
+{
+  size_t size = MR_MIN (src->length, dst->length);
+  if (size > 0)
+    memcpy (dst->str, src->str, size);
+  MR_UNQUOTE_END (dst, src->length);
+  return (src->length);
+}
+
+/**
+ * Decodes the substring of a node into a buffer.
+ * @param ptrdes node with a substring value
+ * @param ptrs array with descriptors of loaded data
+ * @param dst buffer of the result
+ * @param dst_size size of the buffer
+ * @return length of the whole result, which is not longer than the substring
+ */
+static size_t
+mr_decode_substr (mr_ptrdes_t * ptrdes, mr_ra_ptrdes_t * ptrs, char * dst, size_t dst_size)
+{
+  mr_substr_t src = { .str = &ptrs->str[ptrdes->vt_substr_pos.offset], .length = ptrdes->vt_substr_pos.length, };
+  mr_substr_t dst_substr = { .str = dst, .length = dst_size, };
+  mr_unquote_t unquote = ptrs->unquote ? ptrs->unquote : mr_substr_copy;
+  return (unquote (&src, &dst_substr));
+}
+
+/**
+ * Casts the value of a node to a value of a given type. A substring is
+ * decoded into a buffer on the stack, or into an allocated one if it is long.
+ * @param mr_value receives the value
+ * @param value_type requested type of the value
+ * @param ptrdes node
+ * @param ptrs array with descriptors of loaded data
+ * @return status
+ */
+static mr_status_t
+mr_load_cast (mr_value_t * mr_value, mr_value_type_t value_type, mr_ptrdes_t * ptrdes, mr_ra_ptrdes_t * ptrs)
+{
+  if ((MR_VT_SUBSTR_POS != ptrdes->value_type) || (NULL == ptrs->str))
+    {
+      if (MR_SUCCESS != mr_ptrdes_to_mr_value (mr_value, ptrdes, ptrs->str))
+        return (MR_FAILURE);
+      return (mr_value_cast (value_type, mr_value));
+    }
+
+  size_t size = ptrdes->vt_substr_pos.length + sizeof (char);
+  bool on_stack = (size <= MR_UNQUOTE_STACK_SIZE);
+  char buf[on_stack ? size : sizeof (char)];
+  char * str = buf;
+  if (!on_stack)
+    {
+      str = MR_CALLOC (size, sizeof (*str));
+      if (NULL == str)
+        {
+          MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);
+          return (MR_FAILURE);
+        }
+    }
+
+  mr_decode_substr (ptrdes, ptrs, str, size);
+  memset (mr_value, 0, sizeof (*mr_value));
+  mr_value->value_type = MR_VT_UNALLOCATED_STRING;
+  mr_value->vt_string = str;
+  mr_status_t status = mr_value_cast (value_type, mr_value);
+
+  if (!on_stack)
+    MR_FREE (str);
+  return (status);
 }
 
 /**
@@ -481,9 +586,7 @@ mr_load_integer (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
   mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
   mr_value_t mr_value;
 
-  if (MR_SUCCESS != mr_ptrdes_to_mr_value (&mr_value, ptrdes, ptrs->str))
-    return (MR_FAILURE);
-  if (MR_SUCCESS != mr_value_cast (MR_VT_INTMAX, &mr_value))
+  if (MR_SUCCESS != mr_load_cast (&mr_value, MR_VT_INTMAX, ptrdes, ptrs))
     return (MR_FAILURE);
 
   switch (ptrdes->mr_type)
@@ -583,14 +686,11 @@ mr_load_func (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
       case MR_VT_SUBSTR_POS:
         {
           char buf[1 << 6];
-          size_t length = (ptrdes->vt_substr_pos.length < sizeof (buf) - 1) ? ptrdes->vt_substr_pos.length : sizeof (buf) - 1;
+          size_t length = ptrs->str ? mr_decode_substr (ptrdes, ptrs, buf, sizeof (buf)) : 0;
 
-          buf[0] = 0;
-          buf[length] = 0;
-          if (ptrs->str)
-            memcpy (buf, &ptrs->str[ptrdes->vt_substr_pos.offset], length);
+          buf[(length < sizeof (buf)) ? length : sizeof (buf) - 1] = 0;
 
-          if (ptrdes->vt_substr_pos.length <= sizeof (buf) - 1)
+          if (length < sizeof (buf))
             status = mr_get_func (ptrdes->data.ptr, buf);
           else
             {
@@ -634,9 +734,7 @@ mr_load_bitfield (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
   mr_uintmax_t value;
   mr_value_t mr_value;
 
-  if (MR_SUCCESS != mr_ptrdes_to_mr_value (&mr_value, ptrdes, ptrs->str))
-    return (MR_FAILURE);
-  if (MR_SUCCESS != mr_value_cast (MR_VT_INTMAX, &mr_value))
+  if (MR_SUCCESS != mr_load_cast (&mr_value, MR_VT_INTMAX, ptrdes, ptrs))
     return (MR_FAILURE);
 
   value = mr_value.vt_intmax;
@@ -656,9 +754,7 @@ mr_load_float (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
   mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
   mr_value_t mr_value;
 
-  if (MR_SUCCESS != mr_ptrdes_to_mr_value (&mr_value, ptrdes, ptrs->str))
-    return (MR_FAILURE);
-  if (MR_SUCCESS != mr_value_cast (MR_VT_LONG_DOUBLE, &mr_value))
+  if (MR_SUCCESS != mr_load_cast (&mr_value, MR_VT_LONG_DOUBLE, ptrdes, ptrs))
     return (MR_FAILURE);
 
   switch (ptrdes->mr_type)
@@ -686,9 +782,7 @@ mr_load_complex (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
   mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
   mr_value_t mr_value;
 
-  if (MR_SUCCESS != mr_ptrdes_to_mr_value (&mr_value, ptrdes, ptrs->str))
-    return (MR_FAILURE);
-  if (MR_SUCCESS != mr_value_cast (MR_VT_COMPLEX_LONG_DOUBLE, &mr_value))
+  if (MR_SUCCESS != mr_load_cast (&mr_value, MR_VT_COMPLEX_LONG_DOUBLE, ptrdes, ptrs))
     return (MR_FAILURE);
 
   switch (ptrdes->mr_type)
@@ -718,20 +812,35 @@ mr_load_char (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
   switch (ptrdes->value_type)
     {
     case MR_VT_SUBSTR_POS:
-      if ((ptrdes->vt_substr_pos.length == 0) || (ptrs->str == NULL))
-        *(char*)ptrdes->data.ptr = 0;
-      else if (ptrdes->vt_substr_pos.length == sizeof (char))
-        *(char*)ptrdes->data.ptr = ptrs->str[ptrdes->vt_substr_pos.offset];
-      else
-        {
-          char buf[1 << 8];
-          size_t length = (ptrdes->vt_substr_pos.length < sizeof (buf) - 1) ? ptrdes->vt_substr_pos.length : sizeof (buf) - 1;
+      {
+        char buf[1 << 8];
+        size_t length = ptrs->str ? mr_decode_substr (ptrdes, ptrs, buf, sizeof (buf)) : 0;
+        unsigned char * u = (unsigned char *)buf;
 
-          buf[length] = 0;
-          memcpy (buf, &ptrs->str[ptrdes->vt_substr_pos.offset], length);
-
-          MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_READ_CHAR, buf);
-        }
+        if (length == 0)
+          *(char*)ptrdes->data.ptr = 0;
+        else if (length == sizeof (char))
+          *(char*)ptrdes->data.ptr = buf[0];
+        /*
+          JSON and XML are UTF-8, and save writes a char beyond ASCII as an escape of
+          the code point U+0080 to U+00FF, which is decoded as a sequence of two bytes.
+        */
+        else if ((2 == length) && ((0xC2 == u[0]) || (0xC3 == u[0])) && (0x80 == (u[1] & 0xC0)))
+          *(unsigned char*)ptrdes->data.ptr = ((u[0] & 0x1F) << 6) | (u[1] & 0x3F);
+        else if (length < ptrdes->vt_substr_pos.length)
+          {
+            /* escapes that are not a single char may be a number */
+            mr_value_t mr_value;
+            if (MR_SUCCESS != mr_load_cast (&mr_value, MR_VT_INTMAX, ptrdes, ptrs))
+              return (MR_FAILURE);
+            *(char*)ptrdes->data.ptr = mr_value.vt_intmax;
+          }
+        else
+          {
+            buf[(length < sizeof (buf)) ? length : sizeof (buf) - 1] = 0;
+            MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_READ_CHAR, buf);
+          }
+      }
       break;
 
     case MR_VT_CHAR:
@@ -770,9 +879,7 @@ mr_load_char (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
     default:
       {
         mr_value_t mr_value;
-        if (MR_SUCCESS != mr_ptrdes_to_mr_value (&mr_value, ptrdes, ptrs->str))
-          return (MR_FAILURE);
-        if (MR_SUCCESS != mr_value_cast (MR_VT_INTMAX, &mr_value))
+        if (MR_SUCCESS != mr_load_cast (&mr_value, MR_VT_INTMAX, ptrdes, ptrs))
           return (MR_FAILURE);
         *(char*)ptrdes->data.ptr = mr_value.vt_intmax;
         break;
@@ -821,9 +928,10 @@ mr_load_string (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
       switch (ptrdes->value_type)
         {
         case MR_VT_SUBSTR_POS:
+          /* the decoded string is not longer than the substring */
           *(char**)ptrdes->data.ptr = MR_CALLOC (1, ptrdes->vt_substr_pos.length + sizeof (char));
           if (*(char**)ptrdes->data.ptr)
-            memcpy (*(char**)ptrdes->data.ptr, &ptrs->str[ptrdes->vt_substr_pos.offset], ptrdes->vt_substr_pos.length);
+            mr_decode_substr (ptrdes, ptrs, *(char**)ptrdes->data.ptr, ptrdes->vt_substr_pos.length + sizeof (char));
           else
             {
               MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);
@@ -874,20 +982,20 @@ mr_load_string (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
 }
 
 /**
- * Copies a string into a char array. A char array that is the target of a
+ * Decodes a string into a char array. A char array that is the target of a
  * pointer is reallocated to fit the string, a fixed char array truncates it
  * with a warning.
  * @param idx index of the node
  * @param ptrs array with descriptors of loaded data
- * @param str string to copy, not necessarily zero terminated
- * @param str_len length of the string
+ * @param substr string, not necessarily zero terminated
+ * @param unquote decoder of the string
  * @return status
  */
 static mr_status_t
-mr_get_char_array (mr_idx_t idx, mr_ra_ptrdes_t * ptrs, char * str, size_t str_len)
+mr_get_char_array (mr_idx_t idx, mr_ra_ptrdes_t * ptrs, mr_substr_t * substr, mr_unquote_t unquote)
 {
   mr_ptrdes_t * ptrdes = &ptrs->ra[idx];
-  typeof (str_len) max_size = ptrdes->fdp ? ptrdes->fdp->stype.size : 0;
+  size_t max_size = ptrdes->fdp ? ptrdes->fdp->stype.size : 0;
   mr_status_t status = MR_SUCCESS;
 
   /*
@@ -899,7 +1007,8 @@ mr_get_char_array (mr_idx_t idx, mr_ra_ptrdes_t * ptrs, char * str, size_t str_l
   if ((0 == max_size) && (ptrdes->parent != MR_NULL_IDX))
     if (MR_TYPE_POINTER == ptrs->ra[ptrdes->parent].mr_type)
       {
-        void * data = MR_REALLOC (ptrdes->data.ptr, str_len + 1);
+        /* the decoded string is not longer than the substring */
+        void * data = MR_REALLOC (ptrdes->data.ptr, substr->length + 1);
         if (NULL == data)
           {
             if (ptrdes->data.ptr != NULL)
@@ -909,21 +1018,15 @@ mr_get_char_array (mr_idx_t idx, mr_ra_ptrdes_t * ptrs, char * str, size_t str_l
           }
 
         *(void**)ptrs->ra[ptrdes->parent].data.ptr = ptrdes->data.ptr = data;
-        max_size = str_len + 1;
+        max_size = substr->length + 1;
       }
 
-  if (str_len > max_size)
-    {
-      str_len = max_size;
-      MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_STRING_TRUNCATED);
-    }
-
-  if (ptrdes->data.ptr != NULL)
-    {
-      memcpy (ptrdes->data.string, str, str_len);
-      if (str_len < max_size)
-        ptrdes->data.string[str_len] = 0;
-    }
+  /* the string is decoded right into the array, without a temporary buffer */
+  if (ptrdes->data.ptr == NULL)
+    max_size = 0;
+  mr_substr_t dst = { .str = ptrdes->data.string, .length = max_size, };
+  if (unquote (substr, &dst) > max_size)
+    MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_STRING_TRUNCATED);
 
   return (status);
 }  
@@ -948,7 +1051,10 @@ mr_load_char_array (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
   switch (ptrdes->value_type)
     {
     case MR_VT_SUBSTR_POS:
-      status = mr_get_char_array (idx, ptrs, &ptrs->str[ptrdes->vt_substr_pos.offset], ptrdes->vt_substr_pos.length);
+      {
+        mr_substr_t substr = { .str = &ptrs->str[ptrdes->vt_substr_pos.offset], .length = ptrdes->vt_substr_pos.length, };
+        status = mr_get_char_array (idx, ptrs, &substr, ptrs->unquote ? ptrs->unquote : mr_substr_copy);
+      }
       break;
 
     case MR_VT_STRING:
@@ -960,7 +1066,10 @@ mr_load_char_array (mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
           status = MR_FAILURE;
         }
       else
-        status = mr_get_char_array (idx, ptrs, ptrdes->vt_string, strlen (ptrdes->vt_string));
+        {
+          mr_substr_t substr = { .str = ptrdes->vt_string, .length = strlen (ptrdes->vt_string), };
+          status = mr_get_char_array (idx, ptrs, &substr, mr_substr_copy);
+        }
       break;
 
     default:
