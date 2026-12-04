@@ -19,23 +19,20 @@ TYPEDEF_STRUCT (mr_token_lloc_t, ATTRIBUTES ( , "token location"),
 
 /**
  * Advances the location of the lexer (line, column and offset) up to a
- * position in the parsed text. The first call remembers the start of the text.
+ * position in the parsed text.
  * @param scanner_ctx context of the scanner
  * @param ptr position in the parsed text
  */
 static inline void mr_calc_lloc (mr_scanner_context_t * scanner_ctx, char * ptr)
 {
-  if (NULL == scanner_ctx->buf)
-    scanner_ctx->buf = ptr;
-  else
-    for ( ; &scanner_ctx->buf[scanner_ctx->lloc.offset] < ptr; ++scanner_ctx->lloc.offset)
-      if ('\n' == scanner_ctx->buf[scanner_ctx->lloc.offset])
-        {
-          ++scanner_ctx->lloc.lineno;
-          scanner_ctx->lloc.column = 0;
-        }
-      else
-        ++scanner_ctx->lloc.column;
+  for ( ; &scanner_ctx->buf[scanner_ctx->lloc.offset] < ptr; ++scanner_ctx->lloc.offset)
+    if ('\n' == scanner_ctx->buf[scanner_ctx->lloc.offset])
+      {
+        ++scanner_ctx->lloc.lineno;
+        scanner_ctx->lloc.column = 0;
+      }
+    else
+      ++scanner_ctx->lloc.column;
 }
 
 /**
@@ -131,6 +128,7 @@ static inline void mr_get_id (mr_substr_t * substr, char * start)
       {                                                                                       \
         memcpy (text, str, length);                                                           \
         text[length] = text[length + 1] = 0;                                                  \
+        scanner_ctx.buf = text;                                                               \
         YY_BUFFER_STATE buffer = mr_ ## METHOD ## __scan_buffer (&text[length], 2, scanner);  \
         if (NULL != buffer)                                                                   \
           {                                                                                   \
