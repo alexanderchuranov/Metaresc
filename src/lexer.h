@@ -94,6 +94,17 @@ static inline void mr_get_id (mr_substr_t * substr, char * start)
       }									\
   })
 
+/*
+  Returns all but the first N characters of a token to the input. It is yyless
+  of flex, which keeps N in an int and so moves the scanner out of the text if
+  a token is longer than 2 GiB. It is used in actions of a lexer.
+*/
+#define MR_YYLESS(N) ({				\
+      *yy_cp = yyg->yy_hold_char;			\
+      yyg->yy_c_buf_p = yy_cp = yy_bp + (N);		\
+      YY_DO_BEFORE_ACTION;				\
+    })
+
 #define YY_NO_INPUT
 #define YYINITDEPTH 256
 #define YYMAXDEPTH ((unsigned)-1)
