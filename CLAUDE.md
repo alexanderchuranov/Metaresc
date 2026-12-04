@@ -22,6 +22,8 @@ workflow: the `metaresc-git-debug` skill. Review checklist: the
   comment next to it.
 - A type in a header is declared there with the same grammar; every
   compilation unit gets its own descriptor and the first one is registered.
+- A macro made of statements is wrapped in `({ ... })`, not in
+  `do { ... } while (0)`.
 
 ## Local tests
 
