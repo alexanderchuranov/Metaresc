@@ -54,6 +54,11 @@ of structures, generic sorting.
     - [Enumeration type declaration](#enumeration-type-declaration)
     - [Function pointer type declaration](#function-pointer-type-declaration)
     - [Metadata and resources definition for types](#metadata-and-resources-definition-for-types)
+  - [Known limits](#known-limits)
+    - [Types declaration](#types-declaration)
+    - [Serialization graph](#serialization-graph)
+    - [Parsed documents](#parsed-documents)
+    - [Nesting depth](#nesting-depth)
   - [Build time and binary size](#build-time-and-binary-size)
     - [Measurements](#measurements)
     - [Overview](#overview)
@@ -1962,6 +1967,46 @@ for introspection at run time. The structure of this metadata is
 identical to metadata of struct/union fields.
 
 All arguments for `ATTRIBUTES` are positional and optional.
+
+## Known limits
+
+The numbers of nesting depth and time below were measured on macOS on
+arm64 with clang and the default stack of 8 MiB. They depend on the
+machine and on the versions of the parsing libraries.
+
+### Types declaration
+
+| What | Limit |
+|------|-------|
+| Fields of a structure or of a union, values of an enumeration | 253 in one declaration, 252 if the type has `ATTRIBUTES`. A longer declaration does not compile. Configure with `--enable-pp-depth` to raise the preprocessor depth, 256 by default. With a depth of 512 a structure of 300 fields compiles, but one of 500 fields is too large for clang. |
+| Dimensions of an array | 4. An array with more dimensions is saved and loaded, but the dimensions after the third one are merged into the fourth: `int a[2][3][2][3][5]` is written as `int a[2][3][2][15]`. |
+
+### Serialization graph
+
+| What | Limit |
+|------|-------|
+| Nodes of a graph and reference indexes of a document | Indexes are 32 bit unsigned integers, so there are less than 2<sup>32</sup> nodes. The number of nodes is not checked while saving. A node takes 48 bytes, so memory usually runs out first. A document with a bigger reference index is rejected. |
+| Size of an array addressed by a pointer | Sizes of blocks are 32 bit unsigned integers (`mr_size_t`), less than 4 GiB. |
+
+### Parsed documents
+
+| What | Limit |
+|------|-------|
+| Size of a CINIT, JSON, SCM, XML1 or XML2 document | Less than 2 GiB: the parsers take its length as `int`. |
+| Length of a string value in a CINIT, JSON, SCM or XML1 document | 268435455 characters (256 MiB - 1) as written in the document, so every escape sequence counts with all its characters. A longer value is rejected. XML2 and YAML do not have this limit. |
+| Length of a string in XDR | Less than 2<sup>32</sup> - 1. |
+| Name of a function in a CINIT, JSON, SCM or XML1 document | 63 characters. A function with a longer name is saved, but can not be loaded back. XML2, YAML and XDR load longer names. |
+
+### Nesting depth
+
+A linked list is a document nested as deep as the list is long.
+
+| Format | Linked list that can be loaded |
+|--------|--------------------------------|
+| CINIT, JSON, SCM, XML1 | Tested with 1000000 nodes. |
+| XML2 | 128 nodes with `MR_LOAD_XML2`, as libxml2 limits the depth of a document to 256 elements. Longer lists load if the document is parsed with `xmlReadMemory` and the option `XML_PARSE_HUGE` and is loaded with `MR_LOAD_XML2_NODE` (tested with 3000 nodes). |
+| YAML | The time of a load grows quadratically with the depth: about 2 seconds for 10000 nodes and 36 seconds for 40000 nodes. |
+| XDR | About 15000 nodes. The loader is recursive, and a deeper document overflows the stack. |
 
 ## Build time and binary size
 
