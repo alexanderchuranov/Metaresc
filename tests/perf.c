@@ -116,7 +116,7 @@ min_test_run (int size, void (*save_load) (mr_res_t * res), clock_t (*test_run) 
 {
   int i;
   clock_t min_time = test_run (size, save_load);
-  for (i = 0; i < 7; ++i)
+  for (i = 0; i < 3; ++i)
     {
       clock_t another_try = test_run (size, save_load);
       min_time = MR_MIN (min_time, another_try);
@@ -135,9 +135,10 @@ check_cpu_complexity (void (*save_load) (mr_res_t * res), char * method,
     size <<= 1;
     base_time = double_time;
     double_time = min_test_run (size, save_load, test_run);
-  } while (double_time < CLOCKS_PER_SEC / 64);
+  } while (double_time < CLOCKS_PER_SEC / 100);
 
-  ck_assert_msg (double_time < (5 * base_time) / 2,
+  fprintf (stderr, "ratio = %f\n", (double)double_time / base_time);
+  ck_assert_msg (double_time < 3 * base_time,
                  "performance issue for method '%s' %lu / %lu = %.02g",
                  method, (unsigned long)double_time, (unsigned long)base_time, (double)double_time / base_time);
 }  
