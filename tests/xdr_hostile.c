@@ -593,6 +593,152 @@ START_TEST (reference_on_dynamic_string)
   MR_FREE (ra.data.ptr);
 } END_TEST
 
+/*
+  An allocator that never reuses memory: a block always moves when it is
+  reallocated, and the old one is cleared. A node that was not moved with its
+  block is noticed without a sanitizer, as the rollback of a failed load frees
+  memory through the nodes. A size of a block precedes it.
+*/
+enum { ARENA_SIZE = 1 << 20, ARENA_ALIGN = 16 };
+static char arena[ARENA_SIZE] __attribute__ ((aligned (16)));
+static size_t arena_used = 0;
+static long arena_blocks = 0;
+
+static void *
+arena_alloc (size_t size)
+{
+  size_t need = ARENA_ALIGN + (size + ARENA_ALIGN - 1) / ARENA_ALIGN * ARENA_ALIGN;
+  ck_assert_msg (need <= ARENA_SIZE - arena_used, "arena is too small");
+  char * header = &arena[arena_used];
+  arena_used += need;
+  *(size_t*)header = size;
+  ++arena_blocks;
+  return (&header[ARENA_ALIGN]);
+}
+
+static void
+arena_free (const char * filename, const char * function, int line, void * ptr)
+{
+  if (NULL == ptr)
+    return;
+  ck_assert_msg (((char*)ptr > arena) && ((char*)ptr < &arena[ARENA_SIZE]), "free of a foreign block");
+  size_t * size = (size_t*)((char*)ptr - ARENA_ALIGN);
+  ck_assert_msg (SIZE_MAX != *size, "a block was freed twice");
+  memset (ptr, 0, *size);
+  *size = SIZE_MAX;
+  --arena_blocks;
+}
+
+static void *
+arena_calloc (const char * filename, const char * function, int line, size_t count, size_t size)
+{
+  return (arena_alloc (count * size));
+}
+
+static void *
+arena_realloc (const char * filename, const char * function, int line, void * old, size_t size)
+{
+  void * ptr = arena_alloc (size);
+  if (old)
+    {
+      size_t old_size = *(size_t*)((char*)old - ARENA_ALIGN);
+      memcpy (ptr, old, MR_MIN (old_size, size));
+      arena_free (filename, function, line, old);
+    }
+  return (ptr);
+}
+
+/* elements of nested pointers, so blocks of several levels move while a tree is loaded */
+TYPEDEF_STRUCT (hostile_tree_t,
+                (char *, name),
+                (hostile_tree_t *, kids, , , { "kids_count" }, "count_field_name"),
+                (int, kids_count),
+                (int32_t *, first_value, , "points to the value of the first kid"),
+                (int32_t, value));
+
+enum { TREE_KIDS = 3, TREE_NODES = 1 + 3 + 9 + 27 };
+
+static void
+init_tree (hostile_tree_t * node, int depth, hostile_tree_t ** next_free)
+{
+  static int32_t value = 0;
+  node->name = "node";
+  node->value = ++value;
+  if (0 == depth)
+    return;
+  node->kids = *next_free;
+  node->kids_count = TREE_KIDS;
+  node->first_value = &node->kids[0].value;
+  *next_free += TREE_KIDS;
+  int i;
+  for (i = 0; i < TREE_KIDS; ++i)
+    init_tree (&node->kids[i], depth - 1, next_free);
+}
+
+static void
+check_references (hostile_tree_t * node)
+{
+  if (0 == node->kids_count)
+    return;
+  ck_assert_msg (node->first_value == &node->kids[0].value, "a reference points outside of the loaded block");
+  int i;
+  for (i = 0; i < node->kids_count; ++i)
+    check_references (&node->kids[i]);
+}
+
+/* loads a tree with the allocator of the arena and frees it, returns the number of blocks left behind */
+static long
+load_tree (mr_rarray_t * ra, hostile_tree_t * orig, mr_status_t expected)
+{
+  mr_mem_t saved = mr_conf.mr_mem;
+  memset (arena, 0, arena_used);
+  arena_used = 0;
+  arena_blocks = 0;
+  mr_conf.mr_mem.calloc = arena_calloc;
+  mr_conf.mr_mem.realloc = arena_realloc;
+  mr_conf.mr_mem.free = arena_free;
+
+  hostile_tree_t x;
+  memset (&x, 0, sizeof (x));
+  mr_status_t status = MR_LOAD_XDR_RA (hostile_tree_t, ra, &x);
+  ck_assert_msg (expected == status, "load of %zd bytes returned %d", (ssize_t)ra->MR_SIZE, status);
+  if (MR_SUCCESS == status)
+    {
+      ck_assert_msg (0 == MR_CMP_STRUCTS (hostile_tree_t, orig, &x), "loaded tree differs");
+      check_references (&x);
+      MR_FREE_RECURSIVELY (hostile_tree_t, &x);
+    }
+
+  mr_conf.mr_mem = saved;
+  return (arena_blocks);
+}
+
+START_TEST (moved_blocks_freed_after_failure)
+{
+  static hostile_tree_t nodes[TREE_NODES];
+  hostile_tree_t * next_free = &nodes[1];
+  init_tree (&nodes[0], 3, &next_free);
+
+  mr_rarray_t ra = MR_SAVE_XDR_RA (hostile_tree_t, &nodes[0]);
+  ck_assert_msg (ra.data.ptr != NULL, "save failed");
+  /* the first load initializes the library, it also compares and frees the tree */
+  hostile_tree_t x;
+  memset (&x, 0, sizeof (x));
+  ck_assert_msg (MR_SUCCESS == MR_LOAD_XDR_RA (hostile_tree_t, &ra, &x), "load failed");
+  ck_assert_msg (0 == MR_CMP_STRUCTS (hostile_tree_t, &nodes[0], &x), "loaded tree differs");
+  MR_FREE_RECURSIVELY (hostile_tree_t, &x);
+
+  ck_assert_msg (0 == load_tree (&ra, &nodes[0], MR_SUCCESS), "blocks of a loaded tree are left");
+
+  /* a stream that ends anywhere, so the load fails with elements in blocks that have moved */
+  ssize_t size = ra.MR_SIZE;
+  for (ra.MR_SIZE = 0; ra.MR_SIZE < size; ra.MR_SIZE += BYTES_PER_XDR_UNIT)
+    ck_assert_msg (0 == load_tree (&ra, &nodes[0], MR_FAILURE),
+                   "%ld blocks are left after a load of %zd bytes of %zd", arena_blocks, (ssize_t)ra.MR_SIZE, size);
+
+  MR_FREE (ra.data.ptr);
+} END_TEST
+
 MAIN_TEST_SUITE ((valid_char_array_roundtrips, "valid char array round-trips"),
                  (reference_on_dynamic_string, "a reference on a dynamic string gets its final address"),
                  (odd_length_string_roundtrips, "strings of odd length round-trip through the stream in memory"),
@@ -601,6 +747,7 @@ MAIN_TEST_SUITE ((valid_char_array_roundtrips, "valid char array round-trips"),
                  (allocation_bounded_by_stream, "a size in a short stream does not allocate memory the stream does not have"),
                  (big_blocks_roundtrip, "blocks larger than the chunk of the loader round-trip"),
                  (partial_element_rejected, "a block of a pointer holds whole elements"),
+                 (moved_blocks_freed_after_failure, "a failed load frees everything after blocks have moved"),
                  (char_array_pointer_elements, "elements of pointers on char arrays have a fixed size"),
                  (valid_int_array_roundtrips, "valid int array round-trips"),
                  (oversized_char_array_rejected, "oversized char array length rejected"),

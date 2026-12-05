@@ -162,6 +162,61 @@ START_TEST (pointers_merger_overlap_complexity_mr_save) {
   check_cpu_complexity (mr_save_callback, "MR_SAVE", pointers_merger_overlap);
 } END_TEST
 
+#ifdef HAVE_RPC_TYPES_H
+
+TYPEDEF_STRUCT (nested_t,
+                (nested_t *, kids, , , { "kids_count" }, "count_field_name"),
+                (int, kids_count));
+
+/*
+  Loads a chain of arrays of the given depth, where the first element of every
+  array has the next one. The blocks of the arrays move while they are loaded,
+  and the time of the load must not grow with the depth for every element.
+*/
+static clock_t
+nested_arrays_load (int depth, void (*save_load) (mr_res_t * res))
+{
+  enum { KIDS = 3, LOADS = 32 };
+  nested_t root = {}, * node = &root;
+  nested_t * ra = MR_CALLOC (depth, KIDS * sizeof (ra[0]));
+  ck_assert_msg (ra != NULL, "Memory allocation failed.");
+
+  int i;
+  for (i = 0; i < depth; ++i)
+    {
+      node->kids = &ra[i * KIDS];
+      node->kids_count = KIDS;
+      node = &node->kids[0];
+    }
+
+  mr_rarray_t stream = MR_SAVE_XDR_RA (nested_t, &root);
+  ck_assert_msg (stream.data.ptr != NULL, "MR_SAVE_XDR_RA failed");
+
+  clock_t time = 0;
+  for (i = 0; i < LOADS; ++i)
+    {
+      nested_t x = {};
+      clock_t _start = clock ();
+      mr_status_t status = MR_LOAD_XDR_RA (nested_t, &stream, &x);
+      time += clock () - _start;
+      ck_assert_msg (MR_SUCCESS == status, "MR_LOAD_XDR_RA failed");
+      MR_FREE_RECURSIVELY (nested_t, &x);
+    }
+
+  MR_FREE (stream.data.ptr);
+  MR_FREE (ra);
+
+  return (time);
+}
+
+#endif /* HAVE_RPC_TYPES_H */
+
+START_TEST (nested_arrays_load_complexity_xdr) {
+#ifdef HAVE_RPC_TYPES_H
+  check_cpu_complexity (NULL, "XDR", nested_arrays_load);
+#endif /* HAVE_RPC_TYPES_H */
+} END_TEST
+
 #define CPU_COMPLEXITY(METHOD, ...)					\
   static void mr_save_ ## METHOD ## _callback (mr_res_t * res)		\
   {									\
@@ -201,6 +256,7 @@ ALL_METHODS (CPU_COMPLEXITY);
 
 MAIN_TEST_SUITE (
                  MR_FOREACH (CPU_COMPLEXITY_TESTS, TEST_METHODS)
+                 (nested_arrays_load_complexity_xdr, "test complexity of XDR load of nested arrays"),
                  (union_resolution_complexity_mr_save, "test union resolution complexity for MR_SAVE"),
                  (pointers_extension_overlap_complexity_mr_save, "test pointers extension overlap complexity for MR_SAVE"),
                  (pointers_merger_overlap_complexity_mr_save, "test pointers merger overlap complexity for MR_SAVE")
