@@ -54,7 +54,6 @@
 %initial-action {
   /* the nodes refer to substrings of the parsed string, which are decoded when they are loaded */
   mr_scanner_context_t * scanner_ctx = MR_SCANNER_CONTEXT;
-  scanner_ctx->load->str = scanner_ctx->str;
   scanner_ctx->load->unquote = xml_unquote_string;
 }
 

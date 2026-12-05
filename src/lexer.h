@@ -123,7 +123,7 @@ static inline void mr_get_id (mr_substr_t * substr, char * start)
   mr_status_t mr_ ## METHOD ## _load (char * str, mr_load_t * load) {                         \
     mr_status_t status = MR_FAILURE;                                                          \
     yyscan_t scanner;                                                                         \
-    mr_scanner_context_t scanner_ctx = { .lloc.lineno = 1, .load = load, .str = str };        \
+    mr_scanner_context_t scanner_ctx = { .lloc.lineno = 1, .load = load };                    \
     if (NULL == str)                                                                          \
       {                                                                                       \
         MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNEXPECTED_NULL_POINTER);                          \
@@ -138,6 +138,7 @@ static inline void mr_get_id (mr_substr_t * substr, char * start)
       MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);                                     \
     else                                                                                      \
       {                                                                                       \
+        load->str = str;                                                                      \
         memcpy (text, str, length);                                                           \
         text[length] = text[length + 1] = 0;                                                  \
         scanner_ctx.buf = text;                                                               \

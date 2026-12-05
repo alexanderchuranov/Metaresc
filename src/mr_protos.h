@@ -682,7 +682,6 @@ TYPEDEF_STRUCT (mr_lloc_t, ATTRIBUTES ( , "parser location"),
 
 TYPEDEF_STRUCT (mr_scanner_context_t, ATTRIBUTES ( , "context of a scanner and its parser"),
                 (mr_load_t *, load, , "data of the load"),
-                (char *, str, , "parsed string"),
                 (char *, buf, , "parser internal buffer"),
                 (mr_lloc_t, lloc, , "current location of parser"),
                 (mr_idx_t, parent, , "index of current parent"),

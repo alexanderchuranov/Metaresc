@@ -74,7 +74,6 @@
 %initial-action {
   /* the nodes refer to substrings of the parsed string, which are decoded when they are loaded */
   mr_scanner_context_t * scanner_ctx = MR_SCANNER_CONTEXT;
-  scanner_ctx->load->str = scanner_ctx->str;
   scanner_ctx->load->unquote = cinit_unquote_str;
 }
 
@@ -174,7 +173,7 @@ value:
 compaund
 | expr {
   mr_scanner_context_t * scanner_ctx = MR_SCANNER_CONTEXT;
-  mr_status_t status = mr_value_to_mr_ptrdes (&scanner_ctx->load->ptrs.ra[scanner_ctx->parent], &$1, scanner_ctx->str);
+  mr_status_t status = mr_value_to_mr_ptrdes (&scanner_ctx->load->ptrs.ra[scanner_ctx->parent], &$1, scanner_ctx->load->str);
   if (MR_SUCCESS != status)
     { YYERROR; }
 }
@@ -225,7 +224,7 @@ expr TOK_CINIT_PLUS expr { mr_value_add (&$$, &$1, &$3); }
 | TOK_CINIT_ID {
   mr_scanner_context_t * scanner_ctx = MR_SCANNER_CONTEXT;
   $$.value_type = MR_VT_SUBSTR;
-  $$.vt_substr.str = &scanner_ctx->str[$1.str - scanner_ctx->buf];
+  $$.vt_substr.str = &scanner_ctx->load->str[$1.str - scanner_ctx->buf];
   $$.vt_substr.length = $1.length;
 }
 

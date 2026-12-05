@@ -78,7 +78,6 @@
 %initial-action {
   /* the nodes refer to substrings of the parsed string, which are decoded when they are loaded */
   mr_scanner_context_t * scanner_ctx = MR_SCANNER_CONTEXT;
-  scanner_ctx->load->str = scanner_ctx->str;
   scanner_ctx->load->unquote = scm_unquote_str;
 }
 
@@ -152,13 +151,13 @@ compaund
 | named_node
 | TOK_SCM_CHAR {
   mr_scanner_context_t * scanner_ctx = MR_SCANNER_CONTEXT;
-  mr_status_t status = mr_value_to_mr_ptrdes (&scanner_ctx->load->ptrs.ra[scanner_ctx->parent], &$1, scanner_ctx->str);
+  mr_status_t status = mr_value_to_mr_ptrdes (&scanner_ctx->load->ptrs.ra[scanner_ctx->parent], &$1, scanner_ctx->load->str);
   if (MR_SUCCESS != status)
     { YYERROR; }
 }
 | TOK_SCM_NUMBER {
   mr_scanner_context_t * scanner_ctx = MR_SCANNER_CONTEXT;
-  mr_status_t status = mr_value_to_mr_ptrdes (&scanner_ctx->load->ptrs.ra[scanner_ctx->parent], &$1, scanner_ctx->str);
+  mr_status_t status = mr_value_to_mr_ptrdes (&scanner_ctx->load->ptrs.ra[scanner_ctx->parent], &$1, scanner_ctx->load->str);
   if (MR_SUCCESS != status)
     { YYERROR; }
 }
