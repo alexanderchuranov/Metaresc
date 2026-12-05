@@ -926,7 +926,7 @@
 
 #define MR_HASH_STRUCT(...) MR_PASTE2 (MR_HASH_STRUCT_ARGS, MR_NARG (__VA_ARGS__)) (__VA_ARGS__)
 #define MR_HASH_STRUCT_ARGS2(MR_TYPE_NAME, S_PTR) ({		\
-      mr_ptrdes_t * _ptrs_ = MR_SAVE (MR_TYPE_NAME, S_PTR);	\
+      mr_ptrdes_t * _ptrs_ = MR_SAVE_NOT_NULL (true, MR_TYPE_NAME, S_PTR); \
       mr_hash_value_t _hash_value_ = mr_hash_struct (_ptrs_);	\
       if (_ptrs_)						\
         MR_FREE (_ptrs_);					\
@@ -937,8 +937,9 @@
 #define MR_CMP_STRUCTS(...) MR_PASTE2 (MR_CMP_STRUCTS_ARGS, MR_NARG (__VA_ARGS__)) (__VA_ARGS__)
 #define MR_CMP_STRUCTS_ARGS3(MR_TYPE_NAME, X, Y) ({			\
       MR_COMPILETIME_ASSERT (__builtin_types_compatible_p (__typeof__ (X), __typeof__ (Y))); \
-      mr_ptrdes_t * _x_ = MR_SAVE (MR_TYPE_NAME, X);			\
-      mr_ptrdes_t * _y_ = MR_SAVE (MR_TYPE_NAME, Y);			\
+      mr_ptrdes_t * _x_ = MR_SAVE_NOT_NULL (true, MR_TYPE_NAME, X);	\
+      /* a failure of the first pointer is the error of the call */	\
+      mr_ptrdes_t * _y_ = MR_SAVE_NOT_NULL (NULL != _x_, MR_TYPE_NAME, Y); \
       int _cmp_ = mr_cmp_structs (_x_, _y_);				\
       if (_x_)								\
         MR_FREE (_x_);							\
@@ -1040,14 +1041,38 @@
       mr_save (__src__, &__fd__);					\
     })
 
+/*
+  Saves a graph of an object for operations that report a NULL pointer, unlike
+  MR_SAVE. REPORT is false if the operation has already failed and reported it.
+  The pointer is evaluated once. MR_SAVE gets it with the type of the argument,
+  so an array is saved as an array.
+*/
+#define MR_SAVE_NOT_NULL(REPORT, ...) MR_PASTE2 (MR_SAVE_NOT_NULL_ARGS, MR_NARG (__VA_ARGS__)) (REPORT, __VA_ARGS__)
+#define MR_SAVE_NOT_NULL_ARGS1(REPORT, S_PTR) MR_SAVE_NOT_NULL_ (REPORT, , S_PTR)
+#define MR_SAVE_NOT_NULL_ARGS2(REPORT, MR_TYPE_NAME, S_PTR) MR_SAVE_NOT_NULL_ (REPORT, MR_TYPE_NAME, S_PTR)
+#define MR_SAVE_NOT_NULL_(REPORT, MR_TYPE_NAME, S_PTR) ({		\
+      __typeof__ (&*(S_PTR)) __not_null_src__ = (S_PTR);		\
+      mr_ptrdes_t * __graph__ = NULL;					\
+      if (NULL != __not_null_src__)					\
+        __graph__ = MR_IF_ELSE (MR_IS_EMPTY (MR_TYPE_NAME))		\
+          (MR_SAVE (MR_SAVE_NOT_NULL_SRC (S_PTR)))			\
+          (MR_SAVE (MR_TYPE_NAME, MR_SAVE_NOT_NULL_SRC (S_PTR)));	\
+      else if (REPORT)							\
+        MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_NULL_POINTER);		\
+      __graph__;							\
+    })
+#define MR_SAVE_NOT_NULL_SRC(S_PTR)					\
+  __builtin_choose_expr (__builtin_types_compatible_p (__typeof__ (&*(S_PTR)), __typeof__ (S_PTR)), \
+                         __not_null_src__, *(__typeof__ (S_PTR) *)__not_null_src__)
+
 #define MR_SAVE_XDR(XDRS, ...) ({					\
       mr_status_t __status__ = MR_FAILURE;				\
       XDR * __xdrs__ = (XDRS);						\
       if (XDR_ENCODE != __xdrs__->x_op)					\
-        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_XDR_WRONG_ENCODING_MODE);	\
+        MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_XDR_WRONG_ENCODING_MODE);	\
       else								\
         {								\
-          mr_ptrdes_t * __ptrs__ = MR_SAVE (__VA_ARGS__);		\
+          mr_ptrdes_t * __ptrs__ = MR_SAVE_NOT_NULL (true, __VA_ARGS__);	\
           if (__ptrs__ != NULL)						\
             {								\
               __status__ = mr_xdr_save (__xdrs__, __ptrs__);		\
@@ -1061,8 +1086,7 @@
       XDR _xdrs_;						\
       mr_rarray_t _ra_ = { .type = "uint8_t" };			\
       mr_xdrra_create (&_xdrs_, &_ra_, XDR_ENCODE);		\
-      if (MR_SUCCESS != MR_SAVE_XDR (&_xdrs_, __VA_ARGS__))	\
-        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_XDR_SAVE_FAILED);	\
+      (void) MR_SAVE_XDR (&_xdrs_, __VA_ARGS__);		\
       _ra_;							\
     })
 
@@ -1111,7 +1135,7 @@
       mr_status_t __status__ = MR_FAILURE;				\
       XDR * __xdrs__ = (XDRS);						\
       if (XDR_DECODE != __xdrs__->x_op)					\
-        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_XDR_WRONG_ENCODING_MODE);	\
+        MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_XDR_WRONG_ENCODING_MODE);	\
       else								\
         {								\
           __typeof__ (&*(D_PTR)) _dst_ = (D_PTR);			\
@@ -1129,14 +1153,11 @@
       __status__;							\
     })
 
-#define MR_LOAD_XDR_ARGS2(MR_TYPE_NAME, XDRS) ({                        \
-      mr_status_t _status_ = MR_FAILURE;                                \
-      MR_TYPE_NAME _result_;						\
-      memset (&_result_, 0, sizeof (_result_));				\
-      _status_ = MR_LOAD_XDR_ARGS3 (MR_TYPE_NAME, XDRS, &_result_);	\
-      if (MR_SUCCESS != _status_)					\
-        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_XDR_LOAD_FAILED);		\
-      _result_;								\
+#define MR_LOAD_XDR_ARGS2(MR_TYPE_NAME, XDRS) ({                \
+      MR_TYPE_NAME _result_;                                    \
+      memset (&_result_, 0, sizeof (_result_));                 \
+      (void) MR_LOAD_XDR_ARGS3 (MR_TYPE_NAME, XDRS, &_result_); \
+      _result_;                                                 \
     })
 
 #define MR_LOAD_XDR(...) MR_PASTE2 (MR_LOAD_XDR_ARGS, MR_NARG (__VA_ARGS__)) (__VA_ARGS__)

@@ -240,6 +240,56 @@ mr_xdrra_create (XDR * xdrs, mr_rarray_t * ra, enum xdr_op op)
 }
 
 /**
+ * Name of the value of a node for error messages. A value without a name and
+ * a type name, like an element of a pointer, is named after its parent.
+ * @param ptrs array with node descriptors
+ * @param idx index of the node
+ * @return name of a field or of a type, an empty string if there is none
+ */
+static char *
+xdr_node_name (mr_ra_ptrdes_t * ptrs, mr_idx_t idx)
+{
+  do
+    {
+      mr_fd_t * fdp = ptrs->ra[idx].fdp;
+      if (fdp && fdp->name.str && fdp->name.str[0])
+        return (fdp->name.str);
+      if (fdp && fdp->stype.type && fdp->stype.type[0])
+        return (fdp->stype.type);
+      idx = ptrs->ra[idx].parent;
+    }
+  while (MR_NULL_IDX != idx);
+  return ("");
+}
+
+/**
+ * Checks if a failure of a stream was reported by the stream itself. A stream
+ * of a resizeable array fails to write only if it is out of memory, which is
+ * reported by the append to the array.
+ * @param xdrs XDR stream
+ * @return true if there is nothing to report
+ */
+static bool
+xdr_failure_is_reported (XDR * xdrs)
+{
+  return ((XDR_ENCODE == xdrs->x_op) && (xdrra_putbytes == xdrs->x_ops->x_putbytes) && (NULL != xdrs->x_private));
+}
+
+/*
+  Reports a failure to read or write a part of the value of a node and
+  evaluates to MR_FAILURE.
+*/
+#define XDR_STREAM_FAILURE(XDRS, PTRS, IDX, WHAT) ({			\
+      XDR * _xdrs_ = (XDRS);						\
+      if (!xdr_failure_is_reported (_xdrs_))				\
+        MR_MESSAGE (MR_LL_ERROR,					\
+                    (XDR_DECODE == _xdrs_->x_op) ?			\
+                    MR_MESSAGE_XDR_READ_FAILED : MR_MESSAGE_XDR_WRITE_FAILED, \
+                    WHAT, xdr_node_name (PTRS, IDX));			\
+      MR_FAILURE;							\
+    })
+
+/**
  * Set cross refernces within loaded data.
  * @param ptrs array with descriptor of loaded data
  * @return status
@@ -439,7 +489,10 @@ xdr_uint64_t (XDR * xdrs, uint64_t * uint64)
 */
 #define XDR_INT_TYPE(TYPE)						\
   static mr_status_t _xdr_ ## TYPE (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs) \
-  { return (xdr_ ## TYPE (xdrs, ptrs->ra[idx].data.ptr) ? MR_SUCCESS : MR_FAILURE); }
+  {									\
+    return (xdr_ ## TYPE (xdrs, ptrs->ra[idx].data.ptr) ?		\
+            MR_SUCCESS : XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the value")); \
+  }
 
 XDR_INT_TYPE (uint8_t)
 XDR_INT_TYPE (int8_t)
@@ -460,9 +513,9 @@ XDR_INT_TYPE (int64_t)
 static mr_status_t _xdr_uint128_t (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
 {
   uint64_t * u64 = ptrs->ra[idx].data.ptr;
-  if (!xdr_uint64_t (xdrs, &u64[0]))
-    return (MR_FAILURE);
-  return (xdr_uint64_t (xdrs, &u64[1]) ? MR_SUCCESS : MR_FAILURE);
+  if (!xdr_uint64_t (xdrs, &u64[0]) || !xdr_uint64_t (xdrs, &u64[1]))
+    return (XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the value"));
+  return (MR_SUCCESS);
 }
 
 /**
@@ -475,7 +528,8 @@ static mr_status_t _xdr_uint128_t (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * pt
 static mr_status_t
 xdr_float_ (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
 {
-  return (xdr_float (xdrs, ptrs->ra[idx].data.ptr) ? MR_SUCCESS : MR_FAILURE);
+  return (xdr_float (xdrs, ptrs->ra[idx].data.ptr) ?
+          MR_SUCCESS : XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the value"));
 }
 
 /*
@@ -494,10 +548,8 @@ xdr_float_ (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
         real = __real__ x;						\
         imag = __imag__ x;						\
       }									\
-    if (!xdr_ ## NAME_SUFFIX (xdrs, &real))				\
-      return (MR_FAILURE);						\
-    if (!xdr_ ## NAME_SUFFIX (xdrs, &imag))				\
-      return (MR_FAILURE);						\
+    if (!xdr_ ## NAME_SUFFIX (xdrs, &real) || !xdr_ ## NAME_SUFFIX (xdrs, &imag)) \
+      return (XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the value"));	\
     if (XDR_DECODE == xdrs->x_op)					\
       {									\
         __real__ x = real;						\
@@ -519,7 +571,8 @@ XDR_COMPLEX (float, float);
 static mr_status_t
 xdr_double_ (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
 {
-  return (xdr_double (xdrs, ptrs->ra[idx].data.ptr) ? MR_SUCCESS : MR_FAILURE);
+  return (xdr_double (xdrs, ptrs->ra[idx].data.ptr) ?
+          MR_SUCCESS : XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the value"));
 }
 
 XDR_COMPLEX (double, double);
@@ -547,7 +600,8 @@ xdr_long_double (XDR * xdrs, long double * data)
 static mr_status_t
 xdr_long_double_ (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
 {
-  return (xdr_long_double (xdrs, ptrs->ra[idx].data.ptr) ? MR_SUCCESS : MR_FAILURE);
+  return (xdr_long_double (xdrs, ptrs->ra[idx].data.ptr) ?
+          MR_SUCCESS : XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the value"));
 }
 
 XDR_COMPLEX (long_double, long double);
@@ -600,10 +654,12 @@ xdr_append (mr_rarray_t * ra, size_t size, bool last)
  * @param capacity number of bytes allocated in the block
  * @param size number of bytes of the data in the stream
  * @param extra zero bytes allocated after the data (a terminating zero)
+ * @param ptrs array with node descriptors
+ * @param idx index of the node of the data
  * @return status
  */
 static mr_status_t
-xdr_load_opaque (XDR * xdrs, char ** block, size_t capacity, uint32_t size, size_t extra)
+xdr_load_opaque (XDR * xdrs, char ** block, size_t capacity, uint32_t size, size_t extra, mr_ra_ptrdes_t * ptrs, mr_idx_t idx)
 {
   size_t loaded = 0;
   size_t chunk = XDR_LOAD_CHUNK;
@@ -623,7 +679,7 @@ xdr_load_opaque (XDR * xdrs, char ** block, size_t capacity, uint32_t size, size
       if (!xdr_opaque (xdrs, tail, data_size))
         {
           memset (tail, 0, tail_size);
-          return (MR_FAILURE);
+          return (XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the data"));
         }
       memset (&tail[data_size], 0, tail_size - data_size);
 
@@ -670,7 +726,7 @@ xdr_char_array_ (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
     }
 
   if (!xdr_uint32_t (xdrs, &str_len))
-    return (MR_FAILURE);
+    return (XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the length"));
 
   if (XDR_DECODE == xdrs->x_op)
     {
@@ -678,7 +734,7 @@ xdr_char_array_ (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
         {
           /* dynamic string: xdr_load_pointer allocated a single byte, the block grows with the data */
           char * data = ptrs->ra[idx].data.ptr;
-          mr_status_t status = xdr_load_opaque (xdrs, &data, sizeof (char), str_len, 0);
+          mr_status_t status = xdr_load_opaque (xdrs, &data, sizeof (char), str_len, 0, ptrs, idx);
           /* also on failure: the rollback frees the block through the pointer */
           *(void**)ptrs->ra[parent].data.ptr = ptrs->ra[idx].data.ptr = data;
           return (status);
@@ -690,12 +746,13 @@ xdr_char_array_ (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
           uint32_t max_size = ptrdes->fdp ? ptrdes->fdp->stype.size : 0;
           if (str_len > max_size)
             {
-              MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_RANGE_CHECK, ptrdes->fdp ? ptrdes->fdp->name.str : "");
+              MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_RANGE_CHECK, xdr_node_name (ptrs, idx));
               return (MR_FAILURE);
             }
         }
     }
-  return (xdr_opaque (xdrs, ptrs->ra[idx].data.ptr, str_len) ? MR_SUCCESS : MR_FAILURE);
+  return (xdr_opaque (xdrs, ptrs->ra[idx].data.ptr, str_len) ?
+          MR_SUCCESS : XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the characters"));
 }
 
 /* flags that XDR save writes for pointers and strings, MR_IS_TYPED is set only by the CINIT loader */
@@ -714,7 +771,7 @@ xdr_load_flags (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
 {
   uint8_t flags = 0;
   if (!xdr_uint8_t (xdrs, &flags))
-    return (MR_FAILURE);
+    return (XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the flags"));
 
   /* unknown bits, or a node that is both a reference and a content reference */
   if ((flags & ~XDR_PTRDES_FLAGS) ||
@@ -739,13 +796,13 @@ static mr_status_t
 xdr_save_string (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
 {
   if (!xdr_uint8_t (xdrs, (uint8_t*)&ptrs->ra[idx].flags))
-    return (MR_FAILURE);
+    return (XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the flags"));
 
   if (ptrs->ra[idx].flags & (MR_IS_REFERENCE | MR_IS_CONTENT_REFERENCE))
     {
       uint32_t ref_idx = ptrs->ra[ptrs->ra[idx].first_child].idx;
       if (!xdr_uint32_t (xdrs, &ref_idx))
-        return (MR_FAILURE);
+        return (XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the reference index"));
     }
   else if (!(ptrs->ra[idx].flags & MR_IS_NULL))
     {
@@ -753,9 +810,9 @@ xdr_save_string (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
       uint32_t size = strlen (*str);
 
       if (!xdr_uint32_t (xdrs, &size))
-        return (MR_FAILURE);
+        return (XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the length"));
       if (!xdr_opaque (xdrs, *str, size))
-        return (MR_FAILURE);
+        return (XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the characters"));
     }
   return (MR_SUCCESS);
 }
@@ -780,7 +837,7 @@ xdr_load_string (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
     {
       uint32_t ref_idx = MR_NULL_IDX;
       if (!xdr_uint32_t (xdrs, &ref_idx))
-        return (MR_FAILURE);
+        return (XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the reference index"));
       ptrs->ra[idx].first_child = ref_idx;
       return (MR_SUCCESS);
     }
@@ -796,14 +853,14 @@ xdr_load_string (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
       uint32_t size = 0;
       *str = NULL;
       if (!xdr_uint32_t (xdrs, &size))
-        return (MR_FAILURE);
+        return (XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the length"));
       /* the size of the block with a terminating zero must not wrap around */
       if (UINT32_MAX == size)
         {
-          MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_RANGE_CHECK, ptrs->ra[idx].fdp ? ptrs->ra[idx].fdp->name.str : "");
+          MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_RANGE_CHECK, xdr_node_name (ptrs, idx));
           return (MR_FAILURE);
         }
-      return (xdr_load_opaque (xdrs, str, 0, size, sizeof (char)));
+      return (xdr_load_opaque (xdrs, str, 0, size, sizeof (char), ptrs, idx));
     }
 }
 
@@ -821,7 +878,10 @@ xdr_load_struct (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
   char * data = ptrs->ra[idx].data.ptr;
 
   if (NULL == tdp)
-    return (MR_FAILURE);
+    {
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_NO_TYPE_DESCRIPTOR, xdr_node_name (ptrs, idx));
+      return (MR_FAILURE);
+    }
 
   mr_idx_t i;
   for (i = 0; i < tdp->param.struct_param.fields_count; ++i)
@@ -849,6 +909,7 @@ xdr_save_union (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
   /* save union branch field name as string */
   char * dummy_str = "";
   mr_ptrdes_t ptrdes = { /* temporary pointer descriptor for this string */
+    .fdp = ptrs->ra[idx].fdp,
     .data.ptr = &dummy_str,
     .flags = MR_NO_FLAGS,
   };
@@ -875,31 +936,38 @@ xdr_load_union (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
 {
   mr_td_t * tdp = ptrs->ra[idx].fdp ? ptrs->ra[idx].fdp->stype.tdp : NULL;
   char * data = ptrs->ra[idx].data.ptr;
-  mr_ptrdes_t ptrdes = {}; /* temporary pointer descriptor for the flags of union discriminator string */
+  mr_ptrdes_t ptrdes = { .fdp = ptrs->ra[idx].fdp, }; /* temporary pointer descriptor for the flags of union discriminator string */
   mr_ra_ptrdes_t ptrs_ = { .ra = &ptrdes, .size = sizeof (ptrdes), .alloc_size = -1, }; /* temporary resizeable array */
   uint32_t length = 0;
 
   if (NULL == tdp)
+    {
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_NO_TYPE_DESCRIPTOR, xdr_node_name (ptrs, idx));
+      return (MR_FAILURE);
+    }
+
+  if (MR_SUCCESS != xdr_load_flags (xdrs, 0, &ptrs_))
     return (MR_FAILURE);
 
   /* a NULL string or a reference is not a name of a branch */
-  if ((MR_SUCCESS != xdr_load_flags (xdrs, 0, &ptrs_)) ||
-      (ptrdes.flags & (MR_IS_NULL | MR_IS_REFERENCE | MR_IS_CONTENT_REFERENCE)) ||
-      !xdr_uint32_t (xdrs, &length))
+  if (ptrdes.flags & (MR_IS_NULL | MR_IS_REFERENCE | MR_IS_CONTENT_REFERENCE))
     {
-      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNION_DISCRIMINATOR_ERROR, "");
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_XDR_WRONG_FLAGS, ptrdes.flags);
       return (MR_FAILURE);
     }
+
+  if (!xdr_uint32_t (xdrs, &length))
+    return (XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the length of the branch name"));
 
   /* the name is loaded to a buffer on the stack, a longer one can't be a name of a branch */
   size_t max_length = tdp->param.struct_param.field_name_max_length;
   size_t name_length = MR_MIN (length, max_length);
   char name[max_length + 1];
   if (!xdr_opaque (xdrs, name, name_length))
-    name_length = 0;
+    return (XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the branch name"));
   name[name_length] = 0;
 
-  if (name_length != length) /* truncated stream or too long name, the message shows a prefix of it */
+  if (name_length != length) /* too long name, the message shows a prefix of it */
     {
       MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNION_DISCRIMINATOR_ERROR, name);
       return (MR_FAILURE);
@@ -930,8 +998,11 @@ _xdr_enum (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
   mr_td_t * tdp = ptrs->ra[idx].fdp ? ptrs->ra[idx].fdp->stype.tdp : NULL;
 
   if (NULL == tdp)
-    return (MR_FAILURE);
-  
+    {
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_NO_TYPE_DESCRIPTOR, xdr_node_name (ptrs, idx));
+      return (MR_FAILURE);
+    }
+
   switch (tdp->param.enum_param.mr_type_effective)
     {
     case MR_TYPE_UINT8: return (_xdr_uint8_t (xdrs, idx, ptrs));
@@ -942,8 +1013,9 @@ _xdr_enum (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
     case MR_TYPE_INT32: return (_xdr_int32_t (xdrs, idx, ptrs));
     case MR_TYPE_UINT64: return (_xdr_uint64_t (xdrs, idx, ptrs));
     case MR_TYPE_INT64: return (_xdr_int64_t (xdrs, idx, ptrs));
-    default: return (MR_FAILURE);
+    default: break;
     }
+  MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_BAD_ENUM_TYPE, tdp->param.enum_param.mr_type_effective);
   return (MR_FAILURE);
 }
 
@@ -966,6 +1038,7 @@ mr_xdr_pointer (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
     case sizeof (uint64_t): return (_xdr_uint64_t (xdrs, idx, ptrs));
     case sizeof (mr_uint128_t): return (_xdr_uint128_t (xdrs, idx, ptrs));
     }
+  MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNSUPPORTED_NODE_TYPE, ptrs->ra[idx].mr_type);
   return (MR_FAILURE);
 }
 
@@ -988,6 +1061,7 @@ mr_xdr_bool (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
     case sizeof (uint64_t): return (_xdr_uint64_t (xdrs, idx, ptrs));
     case sizeof (mr_uint128_t): return (_xdr_uint128_t (xdrs, idx, ptrs));
     }
+  MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNSUPPORTED_NODE_TYPE, ptrs->ra[idx].mr_type);
   return (MR_FAILURE);
 }
 
@@ -1060,7 +1134,7 @@ xdr_save_array (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
     if ((ptrs->ra[idx].fdp->stype.dim.dim_count == 1) &&
         (ptrs->ra[idx].fdp->stype.dim.dim[0] != 0))
       if (!xdr_uint32_t (xdrs, &ptrs->ra[idx].MR_SIZE))
-        return (MR_FAILURE);
+        return (XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the size"));
   return (MR_SUCCESS);
 }
 
@@ -1095,7 +1169,7 @@ xdr_load_array (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
         {
           /* only for single dimensional array dynamic sizing is supported */
           if (!xdr_uint32_t (xdrs, &ptrs->ra[idx].MR_SIZE))
-            return (MR_FAILURE);
+            return (XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the size"));
 
           if (fd_.stype.size == 0)
             return (MR_SUCCESS);
@@ -1181,22 +1255,23 @@ xdr_save_pointer (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
     flags &= ~MR_IS_NULL;
 
   if (!xdr_uint8_t (xdrs, &flags))
-    return (MR_FAILURE);
+    return (XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the flags"));
 
   if (flags & (MR_IS_REFERENCE | MR_IS_CONTENT_REFERENCE))
     {
       uint32_t ref_idx = ptrs->ra[ptrdes->first_child].idx;
-      return (xdr_uint32_t (xdrs, &ref_idx) ? MR_SUCCESS : MR_FAILURE);
+      return (xdr_uint32_t (xdrs, &ref_idx) ?
+              MR_SUCCESS : XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the reference index"));
     }
 
   if (flags & MR_IS_NULL)
     return (MR_SUCCESS);
 
   if (!xdr_uint32_t (xdrs, &ptrdes->MR_SIZE))
-    return (MR_FAILURE);
+    return (XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the size"));
 
-  if (opaque)
-    return (xdr_opaque (xdrs, block, ptrdes->MR_SIZE) ? MR_SUCCESS : MR_FAILURE);
+  if (opaque && !xdr_opaque (xdrs, block, ptrdes->MR_SIZE))
+    return (XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the data"));
 
   return (MR_SUCCESS);
 }
@@ -1282,7 +1357,7 @@ xdr_load_pointer (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
     {
       uint32_t ref_idx = MR_NULL_IDX;
       if (!xdr_uint32_t (xdrs, &ref_idx))
-        return (MR_FAILURE);
+        return (XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the reference index"));
       ptrs->ra[idx].first_child = ref_idx;
       return (MR_SUCCESS);
     }
@@ -1291,13 +1366,17 @@ xdr_load_pointer (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
     return (MR_SUCCESS);
 
   if (!xdr_uint32_t (xdrs, &ptrs->ra[idx].MR_SIZE))
-    return (MR_FAILURE);
+    return (XDR_STREAM_FAILURE (xdrs, ptrs, idx, "the size"));
 
+  /* a pointer that is not NULL has a block */
   if (ptrs->ra[idx].MR_SIZE == 0)
-    return (MR_FAILURE);
+    {
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_WRONG_ARRAY_SIZE, ptrs->ra[idx].MR_SIZE);
+      return (MR_FAILURE);
+    }
 
   if (xdr_is_opaque_data (&ptrs->ra[idx]))
-    return (xdr_load_opaque (xdrs, data, 0, ptrs->ra[idx].MR_SIZE, 0));
+    return (xdr_load_opaque (xdrs, data, 0, ptrs->ra[idx].MR_SIZE, 0, ptrs, idx));
 
   mr_idx_t count = 1;
   if (fd_.stype.size == 0) /* types with zero size used for dynamics strings allocation */

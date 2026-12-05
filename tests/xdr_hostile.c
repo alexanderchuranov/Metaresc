@@ -20,6 +20,8 @@
 */
 
 #include <check.h>
+#include <complex.h>
+#include <netinet/in.h>
 #include <metaresc.h>
 #include <mr_save.h>
 #include <regression.h>
@@ -740,6 +742,253 @@ START_TEST (moved_blocks_freed_after_failure)
   MR_FREE (ra.data.ptr);
 } END_TEST
 
+typedef char reported_name_t[8];
+TYPEDEF_ENUM (reported_color_t, REPORTED_RED, REPORTED_GREEN);
+TYPEDEF_UNION (reported_union_t, (int32_t, i), (float, f));
+TYPEDEF_FUNC (void, reported_func_t, (void));
+/* every kind of value that XDR reads and writes */
+TYPEDEF_STRUCT (reported_t,
+                (reported_name_t, name),
+                (char *, str),
+                (char *, shared_str),
+                (int8_t, i8),
+                (uint64_t, u64),
+                (mr_uint128_t, u128),
+                (float, f),
+                (double, d),
+                (long double, ld),
+                (complex float, cf),
+                (complex double, cd),
+                (complex long double, cld),
+                (bool, b),
+                (reported_color_t, color),
+                (reported_union_t, u),
+                (int, bits, : 3),
+                (reported_func_t, func),
+                (int32_t, arr, [3]),
+                (int32_t *, ptr, , , { "count" }, "count_field_name"),
+                (uint32_t, count),
+                (int32_t *, ref),
+                (void *, MR_OPAQUE_DATA, , , { "size" }, "size_field_name"),
+                (uint32_t, size));
+
+static int messages = 0;
+
+static void
+counting_msg_handler (const char * file_name, const char * func_name, int line, mr_log_level_t log_level, mr_message_id_t message_id, va_list args)
+{
+  ++messages;
+}
+
+/*
+  An allocator that fails on request and remembers its blocks. Corrupted
+  streams load any shape of references, so the loaded blocks are freed from
+  this list.
+*/
+static long allocations_before_failure = -1;
+static void * reported_blocks[1 << 10];
+static size_t reported_count = 0;
+
+static void
+remember_block (void * old, void * ptr)
+{
+  size_t i;
+  for (i = 0; i < reported_count; ++i)
+    if (reported_blocks[i] == old)
+      break;
+  if (i == reported_count)
+    {
+      ck_assert_int_lt (reported_count, sizeof (reported_blocks) / sizeof (reported_blocks[0]));
+      ++reported_count;
+    }
+  reported_blocks[i] = ptr;
+}
+
+static void *
+failing_calloc (const char * filename, const char * function, int line, size_t count, size_t size)
+{
+  if (0 == allocations_before_failure--)
+    return (NULL);
+  void * ptr = saved_calloc (filename, function, line, count, size);
+  if (ptr)
+    remember_block (NULL, ptr);
+  return (ptr);
+}
+
+static void *
+failing_realloc (const char * filename, const char * function, int line, void * old, size_t size)
+{
+  if (0 == allocations_before_failure--)
+    return (NULL);
+  void * ptr = saved_realloc (filename, function, line, old, size);
+  if (ptr)
+    remember_block (old, ptr);
+  return (ptr);
+}
+
+static void
+forgetting_free (const char * filename, const char * function, int line, void * ptr)
+{
+  size_t i;
+  for (i = 0; ptr && (i < reported_count); ++i)
+    if (reported_blocks[i] == ptr)
+      {
+        reported_blocks[i] = reported_blocks[--reported_count];
+        break;
+      }
+  saved_free (filename, function, line, ptr);
+}
+
+/* loads a stream and checks that a failed load reports a single error and a successful one nothing */
+static mr_status_t
+load_reported (mr_rarray_t * ra, char * what, size_t at)
+{
+  reported_t y;
+  messages = 0;
+  mr_status_t status = MR_LOAD_XDR_RA (reported_t, ra, &y);
+  allocations_before_failure = -1;
+  ck_assert_msg (messages == (MR_SUCCESS != status), "%d messages for a load with status %d, %s %zu", messages, (int)status, what, at);
+  ck_assert_msg ((MR_SUCCESS == status) || (0 == reported_count), "%zu blocks are left after a failed load, %s %zu", reported_count, what, at);
+  while (reported_count > 0)
+    MR_FREE (reported_blocks[0]);
+  return (status);
+}
+
+START_TEST (single_error_per_failed_call) {
+  int32_t numbers[] = { 1, 2 };
+  char opaque[] = { 1, 2, 3, 4, 5 };
+  reported_t x = {
+    .name = "name", .str = "string", .u128 = 1, .color = REPORTED_GREEN, .bits = 1,
+    .ptr = numbers, .count = 2, .ref = &numbers[0], .MR_OPAQUE_DATA = opaque, .size = sizeof (opaque),
+  };
+  x.shared_str = x.str;
+
+  mr_msg_handler_t save_msg_handler = mr_conf.msg_handler;
+  mr_conf.msg_handler = counting_msg_handler;
+
+  messages = 0;
+  mr_rarray_t ra = MR_SAVE_XDR_RA (reported_t, &x);
+  ck_assert_int_eq (messages, 0);
+
+  saved_calloc = mr_conf.mr_mem.calloc;
+  saved_realloc = mr_conf.mr_mem.realloc;
+  saved_free = mr_conf.mr_mem.free;
+  mr_conf.mr_mem.calloc = failing_calloc;
+  mr_conf.mr_mem.realloc = failing_realloc;
+  mr_conf.mr_mem.free = forgetting_free;
+  ck_assert_int_eq (load_reported (&ra, "full stream", 0), MR_SUCCESS);
+  size_t size = ra.MR_SIZE;
+
+  /* truncated streams */
+  for (ra.MR_SIZE = 0; ra.MR_SIZE < size; ra.MR_SIZE += BYTES_PER_XDR_UNIT)
+    ck_assert_int_eq (load_reported (&ra, "truncated at", ra.MR_SIZE), MR_FAILURE);
+  ra.MR_SIZE = size;
+
+  /* corrupted streams, a load of some of them succeeds */
+  size_t at;
+  uint32_t values[] = { 0, 1, 3, 0x40, UINT32_MAX };
+  for (at = 0; at < size; at += BYTES_PER_XDR_UNIT)
+    {
+      char * unit = (char*)ra.data.ptr + at;
+      uint32_t saved_unit, i;
+      memcpy (&saved_unit, unit, sizeof (saved_unit));
+      for (i = 0; i < sizeof (values) / sizeof (values[0]); ++i)
+        {
+          uint32_t value = htonl (values[i]);
+          memcpy (unit, &value, sizeof (value));
+          load_reported (&ra, "corrupted at", at);
+        }
+      memcpy (unit, &saved_unit, sizeof (saved_unit));
+    }
+
+  /* streams that have no room for the data */
+  char buffer[size];
+  XDR xdrs;
+  for (at = 0; at < size; at += BYTES_PER_XDR_UNIT)
+    {
+      xdrmem_create (&xdrs, buffer, at, XDR_ENCODE);
+      messages = 0;
+      ck_assert_int_eq (MR_SAVE_XDR (&xdrs, reported_t, &x), MR_FAILURE);
+      ck_assert_msg (1 == messages, "%d messages for a save into %zu bytes", messages, at);
+    }
+
+  /* wrong direction of a stream and NULL pointers */
+  reported_t y;
+  xdrmem_create (&xdrs, buffer, size, XDR_DECODE);
+  messages = 0;
+  ck_assert_int_eq (MR_SAVE_XDR (&xdrs, reported_t, &x), MR_FAILURE);
+  ck_assert_int_eq (messages, 1);
+  xdrmem_create (&xdrs, buffer, size, XDR_ENCODE);
+  messages = 0;
+  ck_assert_int_eq (MR_LOAD_XDR (reported_t, &xdrs, &y), MR_FAILURE);
+  ck_assert_int_eq (messages, 1);
+  messages = 0;
+  mr_rarray_t empty = MR_SAVE_XDR_RA (reported_t, (reported_t*)NULL);
+  ck_assert_int_eq (messages, 1);
+  MR_FREE (empty.data.ptr);
+
+  /* comparison and hashing of NULL pointers report a single error */
+  reported_t * null = NULL;
+  messages = 0;
+  ck_assert_int_eq (MR_CMP_STRUCTS (reported_t, null, null), 0);
+  ck_assert_int_eq (messages, 1);
+  messages = 0;
+  ck_assert_int_gt (MR_CMP_STRUCTS (reported_t, &x, null), 0);
+  ck_assert_int_eq (messages, 1);
+  messages = 0;
+  ck_assert_int_lt (MR_CMP_STRUCTS (reported_t, null, &x), 0);
+  ck_assert_int_eq (messages, 1);
+  messages = 0;
+  ck_assert_int_eq (MR_HASH_STRUCT (reported_t, null), 0);
+  ck_assert_int_eq (messages, 1);
+  messages = 0;
+  ck_assert_int_eq (MR_CMP_STRUCTS (reported_t, &x, &x), 0);
+  ck_assert_int_eq (MR_HASH_STRUCT (reported_t, &x), MR_HASH_STRUCT (reported_t, &x));
+  ck_assert_int_eq (messages, 0);
+
+  /* a source of a save is evaluated once, an array is saved with all elements */
+  int32_t pair[2] = { 3, 4 };
+  int32_t * sources[] = { &pair[1], NULL };
+  int next = 0;
+  mr_rarray_t single = MR_SAVE_XDR_RA (int32_t, sources[next++]);
+  ck_assert_int_eq (next, 1);
+  MR_FREE (single.data.ptr);
+  mr_rarray_t both = MR_SAVE_XDR_RA (pair);
+  uint32_t words[] = { htonl (3), htonl (4) };
+  ck_assert_int_eq (both.MR_SIZE, sizeof (words));
+  ck_assert_int_eq (memcmp (both.data.ptr, words, sizeof (words)), 0);
+  MR_FREE (both.data.ptr);
+  ck_assert_int_eq (messages, 0);
+
+  /* every allocation of a load and of a save fails in turn */
+  long n;
+  mr_status_t status = MR_FAILURE;
+  for (n = 0; MR_SUCCESS != status; ++n)
+    {
+      allocations_before_failure = n;
+      status = load_reported (&ra, "failed allocation", n);
+    }
+  status = MR_FAILURE;
+  for (n = 0; MR_SUCCESS != status; ++n)
+    {
+      mr_rarray_t out = { .type = "uint8_t" };
+      mr_xdrra_create (&xdrs, &out, XDR_ENCODE);
+      messages = 0;
+      allocations_before_failure = n;
+      status = MR_SAVE_XDR (&xdrs, reported_t, &x);
+      allocations_before_failure = -1;
+      ck_assert_msg (messages == (MR_SUCCESS != status), "%d messages for a save with status %d, failed allocation %ld", messages, (int)status, n);
+      MR_FREE (out.data.ptr);
+      ck_assert_msg (0 == reported_count, "%zu blocks are left after a save, failed allocation %ld", reported_count, n);
+    }
+
+  mr_conf.mr_mem.calloc = saved_calloc;
+  mr_conf.mr_mem.realloc = saved_realloc;
+  mr_conf.mr_mem.free = saved_free;
+  mr_conf.msg_handler = save_msg_handler;
+  MR_FREE (ra.data.ptr);
+} END_TEST
+
 MAIN_TEST_SUITE ((valid_char_array_roundtrips, "valid char array round-trips"),
                  (reference_on_dynamic_string, "a reference on a dynamic string gets its final address"),
                  (odd_length_string_roundtrips, "strings of odd length round-trip through the stream in memory"),
@@ -748,6 +997,7 @@ MAIN_TEST_SUITE ((valid_char_array_roundtrips, "valid char array round-trips"),
                  (allocation_bounded_by_stream, "a size in a short stream does not allocate memory the stream does not have"),
                  (big_blocks_roundtrip, "blocks larger than the chunk of the loader round-trip"),
                  (partial_element_rejected, "a block of a pointer holds whole elements"),
+                 (single_error_per_failed_call, "a failed save or load reports a single error"),
                  (moved_blocks_freed_after_failure, "a failed load frees everything after blocks have moved"),
                  (char_array_pointer_elements, "elements of pointers on char arrays have a fixed size"),
                  (valid_int_array_roundtrips, "valid int array round-trips"),

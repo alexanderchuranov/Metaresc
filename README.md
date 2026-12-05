@@ -2201,7 +2201,8 @@ returns unsigned integer value of type
 of types not known to Metaresc) are not used for hashing. Typed
 pointers and strings are hashed based on content value, but not a
 pointer value. Copies derived by `MR_COPY_RECURSIVELY` have identical
-hash values as an original object.
+hash values as an original object. A `NULL` pointer is reported as an
+error and its hash value is zero.
 
 Example below demonstrates that structures with equal content have
 equal hash values:
@@ -2251,7 +2252,9 @@ hash (c) = 9
 `MR_CMP_STRUCTS` is a macro that has 3 arguments: `(type, pointer1,
 pointer2)`. It takes two pointers of the same type and returns an
 integer value that represents the result of the structure
-comparison. Non-serializable fields are not used for comparison.
+comparison. Non-serializable fields are not used for comparison. A
+`NULL` pointer is reported as an error, once per comparison, and is less
+than any other pointer.
 
 Example below compares the same structures as in the hashing example:
 
