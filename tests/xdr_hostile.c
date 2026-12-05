@@ -589,7 +589,8 @@ START_TEST (reference_on_dynamic_string)
   ck_assert_msg (x.str == x.ref, "the reference does not point on the string");
   ck_assert_msg (0 == strcmp ((char*)x.str, text), "wrong string");
 
-  MR_FREE_RECURSIVELY (hostile_dyn_refs_t, &x);
+  /* save writes a dynamic string as NULL, so MR_FREE_RECURSIVELY would not free it */
+  MR_FREE (x.str);
   MR_FREE (ra.data.ptr);
 } END_TEST
 
