@@ -137,7 +137,6 @@ check_cpu_complexity (void (*save_load) (mr_res_t * res), char * method,
     double_time = min_test_run (size, save_load, test_run);
   } while (double_time < CLOCKS_PER_SEC / 100);
 
-  fprintf (stderr, "ratio = %f\n", (double)double_time / base_time);
   ck_assert_msg (double_time < 3 * base_time,
                  "performance issue for method '%s' %lu / %lu = %.02g",
                  method, (unsigned long)double_time, (unsigned long)base_time, (double)double_time / base_time);
