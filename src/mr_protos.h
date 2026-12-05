@@ -683,6 +683,11 @@ TYPEDEF_STRUCT (mr_lloc_t, ATTRIBUTES ( , "parser location"),
                 (size_t, offset, , "parser location - offset in string"),
                 );
 
+TYPEDEF_STRUCT (mr_token_lloc_t, ATTRIBUTES ( , "token location"),
+                (mr_lloc_t, start, , "start of the token"),
+                (mr_lloc_t, end, , "end of the token"),
+                );
+
 TYPEDEF_STRUCT (mr_scanner_context_t, ATTRIBUTES ( , "context of a scanner and its parser"),
                 (mr_load_t *, load, , "data of the load"),
                 (char *, buf, , "parser internal buffer"),
