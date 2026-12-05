@@ -1091,7 +1091,7 @@
     })
 
 #define MR_SAVE_METHOD(METHOD, ...) ({			\
-      mr_ptrdes_t * __ptrs__ = MR_SAVE (__VA_ARGS__);	\
+      mr_ptrdes_t * __ptrs__ = MR_SAVE_NOT_NULL (true, __VA_ARGS__); \
       char * __str__ = NULL;				\
       if (__ptrs__ != NULL)				\
         {						\
@@ -1178,21 +1178,23 @@
       int __size__;							\
       char * __str__ = NULL;						\
       xmlChar * __xml_str__ = NULL;					\
-      mr_ptrdes_t * __ptrs__ = MR_SAVE (__VA_ARGS__);			\
+      mr_ptrdes_t * __ptrs__ = MR_SAVE_NOT_NULL (true, __VA_ARGS__);	\
       if (__ptrs__ != NULL)						\
         {								\
           mr_remove_empty_nodes (__ptrs__);				\
           xmlDocPtr __doc__ = mr_xml2_save (__ptrs__);			\
           MR_FREE (__ptrs__);						\
-          if (__doc__)							\
+          if (__doc__) /* a failure of mr_xml2_save is reported */	\
             {								\
               xmlDocDumpFormatMemory (__doc__, &__xml_str__, &__size__, 1); \
               xmlFreeDoc (__doc__);					\
-            }								\
-          if (__xml_str__)						\
-            {								\
-              __str__ = mr_strdup ((char*)__xml_str__);			\
-              xmlFree (__xml_str__);					\
+              if (__xml_str__)						\
+                {							\
+                  __str__ = mr_strdup ((char*)__xml_str__);		\
+                  xmlFree (__xml_str__);				\
+                }							\
+              else							\
+                MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_XML_SAVE_FAILED);	\
             }								\
         }								\
       __str__;								\
@@ -1221,7 +1223,7 @@
       xmlNodePtr __xml__ = (XML);					\
       memset (_dst_, 0, sizeof (*_dst_));				\
       if (NULL == __xml__)						\
-        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_NULL_POINTER);		\
+        MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_NULL_POINTER);		\
       else								\
         {								\
           mr_detect_type (&__fd__);					\
@@ -1238,12 +1240,9 @@
     })
 
 #define MR_LOAD_XML2_NODE_ARGS2(MR_TYPE_NAME, XML) ({			\
-      mr_status_t _status_ = MR_FAILURE;                                \
       MR_TYPE_NAME _result_;						\
       memset (&_result_, 0, sizeof (_result_));				\
-      _status_ = MR_LOAD_XML2_NODE_ARGS3 (MR_TYPE_NAME, XML, &_result_); \
-      if (MR_SUCCESS != _status_)					\
-        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_LOAD_STRUCT_FAILED);		\
+      (void) MR_LOAD_XML2_NODE_ARGS3 (MR_TYPE_NAME, XML, &_result_);	\
       _result_;								\
     })
 
@@ -1253,7 +1252,7 @@
       mr_status_t _status_ = MR_FAILURE;                                \
       char * __str__ = (STR);						\
       if (NULL == __str__)						\
-        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNEXPECTED_NULL_POINTER);	\
+        MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNEXPECTED_NULL_POINTER);	\
       else								\
         {								\
           xmlDocPtr __doc__ = xmlParseMemory (__str__, strlen (__str__)); \
@@ -1263,17 +1262,16 @@
               _status_ = MR_LOAD_XML2_NODE_ARGS3 (MR_TYPE_NAME, __node__, (S_PTR)); \
               xmlFreeDoc (__doc__);					\
             }								\
+          else								\
+            MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_XML_LOAD_FAILED);	\
         }								\
       _status_;								\
     })
 
 #define MR_LOAD_XML2_ARGS2(MR_TYPE_NAME, STR) ({                        \
-      mr_status_t ___status___ = MR_FAILURE;				\
       MR_TYPE_NAME __result__;						\
       memset (&__result__, 0, sizeof (__result__));			\
-      ___status___ = MR_LOAD_XML2_ARGS3 (MR_TYPE_NAME, STR, &__result__); \
-      if (MR_SUCCESS != ___status___)					\
-        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_LOAD_STRUCT_FAILED);		\
+      (void) MR_LOAD_XML2_ARGS3 (MR_TYPE_NAME, STR, &__result__);	\
       __result__;							\
     })
 
@@ -1320,12 +1318,9 @@
     })
 
 #define MR_LOAD_METHOD_ARGS3(METHOD, MR_TYPE_NAME, STR) ({		\
-      mr_status_t __status__ = MR_FAILURE;				\
       MR_TYPE_NAME __result__;						\
       memset (&__result__, 0, sizeof (__result__));			\
-      __status__ = MR_LOAD_METHOD_ARGS4 (METHOD, MR_TYPE_NAME, STR, &__result__); \
-      if (MR_SUCCESS != __status__)					\
-        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_LOAD_STRUCT_FAILED);		\
+      (void) MR_LOAD_METHOD_ARGS4 (METHOD, MR_TYPE_NAME, STR, &__result__); \
       __result__;							\
     })
 

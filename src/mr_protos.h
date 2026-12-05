@@ -107,6 +107,9 @@ TYPEDEF_ENUM (mr_message_id_t, ATTRIBUTES ( , "Messages enum. Message string sav
               (MR_MESSAGE_INT_LITERAL_RANGE, , "Integer '%s' is out of the range of integers."),
               (MR_MESSAGE_INT_FIELD_RANGE, , "Value is out of the range of field '%s'."),
               (MR_MESSAGE_REFERENCE_TWICE, , "Node is marked as a reference more than once."),
+              (MR_MESSAGE_NO_VALUE, , "Can't load '%s': the node has no value."),
+              (MR_MESSAGE_UNKNOWN_ELEMENT_SIZE, , "Can't load elements of '%s': size of an element is unknown."),
+              (MR_MESSAGE_XML_LOAD_FAILED, , "Can't parse XML document."),
               (MR_MESSAGE_LAST, , "Last message ID."),
               );
 

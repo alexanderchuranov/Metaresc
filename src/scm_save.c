@@ -350,7 +350,7 @@ scm_pre_print_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_rarray_t * m
 
   if (NULL == save_handler)
     {
-      MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNSUPPORTED_NODE_TYPE, ptrs[idx].mr_type);
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNSUPPORTED_NODE_TYPE, ptrs[idx].mr_type);
       return (MR_FAILURE);
     }
 
@@ -440,7 +440,12 @@ mr_scm_save (mr_ptrdes_t * ptrs)
   if (NULL == mr_ra_str.data.string)
     return (NULL);
 
-  mr_ptrs_dfs (ptrs, scm_print_node, &mr_ra_str);
+  if (MR_SUCCESS != mr_ptrs_dfs (ptrs, scm_print_node, &mr_ra_str))
+    {
+      if (mr_ra_str.data.string)
+        MR_FREE (mr_ra_str.data.string);
+      return (NULL);
+    }
 
   if (NULL != mr_ra_str.data.string)
     memmove (mr_ra_str.data.string, &mr_ra_str.data.string[1], mr_ra_str.mr_size - 1);

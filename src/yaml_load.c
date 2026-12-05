@@ -72,7 +72,10 @@ yaml_parse_anchor (char * text, char * prefix, mr_idx_t * idx)
     return (0);
   char * tail = NULL;
   if (MR_SUCCESS != mr_parse_idx (text, &tail, idx))
-    return (-1);
+    {
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_READ_REF, text);
+      return (-1);
+    }
   return ((0 == *tail) ? 1 : 0);
 }
 
@@ -138,6 +141,20 @@ yaml_add_node (mr_ra_ptrdes_t * ptrs, mr_idx_t * parent, mr_fd_t * name_fd, yaml
 }
 
 /**
+ * Checks the nesting of the events of a document.
+ * @param valid false if the events do not make a document of an object
+ * @return status, a failure is reported
+ */
+static mr_status_t
+yaml_check_structure (bool valid)
+{
+  if (valid)
+    return (MR_SUCCESS);
+  MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_YAML_ERROR, "unexpected structure of the document");
+  return (MR_FAILURE);
+}
+
+/**
  * Parses a YAML document into node descriptors.
  * @param str YAML text
  * @param ptrs array that receives node descriptors
@@ -152,7 +169,10 @@ mr_yaml_load (char * str, mr_load_t * load)
   mr_idx_t parent = MR_NULL_IDX;
 
   if (NULL == str)
-    return (MR_FAILURE);
+    {
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNEXPECTED_NULL_POINTER);
+      return (MR_FAILURE);
+    }
   
   status = yaml_parser_initialize (&parser) ? MR_SUCCESS : MR_FAILURE;
   if (MR_SUCCESS == status)
@@ -201,7 +221,7 @@ mr_yaml_load (char * str, mr_load_t * load)
                         status = yaml_add_node (ptrs, &parent, name_fdp, NULL, NULL, (char*)event.data.alias.anchor, false);
                         break;
                       default:
-                        status = MR_FAILURE;
+                        status = yaml_check_structure (false);
                         break;
                       }
                     break;
@@ -220,10 +240,10 @@ mr_yaml_load (char * str, mr_load_t * load)
 
             case YAML_MAPPING_END_EVENT:
               if (parent == MR_NULL_IDX)
-                status = MR_FAILURE;
+                status = yaml_check_structure (false);
               else
                 {
-                  status = (ptrs->ra[parent].flags & MR_IS_UNNAMED) ? MR_FAILURE : MR_SUCCESS;
+                  status = yaml_check_structure (!(ptrs->ra[parent].flags & MR_IS_UNNAMED));
                   parent = ptrs->ra[parent].parent;
                 }
               break;
@@ -234,10 +254,10 @@ mr_yaml_load (char * str, mr_load_t * load)
 
             case YAML_SEQUENCE_END_EVENT:
               if (parent == MR_NULL_IDX)
-                status = MR_FAILURE;
+                status = yaml_check_structure (false);
               else
                 {
-                  status = !(ptrs->ra[parent].flags & MR_IS_UNNAMED) ? MR_FAILURE : MR_SUCCESS;
+                  status = yaml_check_structure (ptrs->ra[parent].flags & MR_IS_UNNAMED);
                   parent = ptrs->ra[parent].parent;
                 }
               break;
@@ -248,7 +268,7 @@ mr_yaml_load (char * str, mr_load_t * load)
             case YAML_STREAM_START_EVENT:
             case YAML_DOCUMENT_START_EVENT:
             case YAML_DOCUMENT_END_EVENT:
-              status = (MR_NULL_IDX == parent) ? MR_SUCCESS : MR_FAILURE;
+              status = yaml_check_structure (MR_NULL_IDX == parent);
               break;
 
             case YAML_NO_EVENT:
@@ -260,12 +280,14 @@ mr_yaml_load (char * str, mr_load_t * load)
 
       if (parser.error != YAML_NO_ERROR)
         {
-          MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_YAML_ERROR, parser.problem);
+          MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_YAML_ERROR, parser.problem ? parser.problem : "parser failed");
           status = MR_FAILURE;
         }
       
       yaml_parser_delete (&parser);
     }
+  else
+    MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);
 
   if (MR_SUCCESS == status)
     status = add_missed_crossrefs (ptrs);

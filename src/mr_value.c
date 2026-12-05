@@ -73,7 +73,10 @@ mr_value_to_mr_ptrdes (mr_ptrdes_t * ptrdes, mr_value_t * mr_value, char * str)
         {
           ptrdes->vt_intmax = MR_CALLOC (1, sizeof (*ptrdes->vt_intmax));
           if (NULL == ptrdes->vt_intmax)
-            return (MR_FAILURE);
+            {
+              MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);
+              return (MR_FAILURE);
+            }
           *ptrdes->vt_intmax = mr_value->vt_intmax;
         }
       break;
@@ -91,7 +94,10 @@ mr_value_to_mr_ptrdes (mr_ptrdes_t * ptrdes, mr_value_t * mr_value, char * str)
           {
             ptrdes->vt_long_double = MR_CALLOC (1, sizeof (*ptrdes->vt_long_double));
             if (NULL == ptrdes->vt_long_double)
-              return (MR_FAILURE);
+              {
+                MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);
+                return (MR_FAILURE);
+              }
             *ptrdes->vt_long_double = mr_value->vt_long_double;
           }
         break;
@@ -110,13 +116,17 @@ mr_value_to_mr_ptrdes (mr_ptrdes_t * ptrdes, mr_value_t * mr_value, char * str)
           {
             ptrdes->vt_complex_long_double = MR_CALLOC (1, sizeof (*ptrdes->vt_complex_long_double));
             if (NULL == ptrdes->vt_complex_long_double)
-              return (MR_FAILURE);
+              {
+                MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);
+                return (MR_FAILURE);
+              }
             *ptrdes->vt_complex_long_double = mr_value->vt_complex_long_double;
           }
         break;
       }
 
     default:
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_WRONG_RESULT_TYPE);
       return (MR_FAILURE);
     }
   return (MR_SUCCESS);
@@ -421,7 +431,7 @@ mr_load_long_double (char * str, mr_value_t * mr_value)
   mr_value->vt_long_double = strtold (str, &next);
   if (NULL == next)
     {
-      MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_READ_LONG_DOUBLE, str);
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_READ_LONG_DOUBLE, str);
       return (NULL);
     }
   return (next);
@@ -454,7 +464,7 @@ mr_load_complex_long_double (char * str, mr_value_t * mr_value)
   real = strtold (str, &next);
   if (NULL == next)
     {
-      MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_READ_COMPLEX_LONG_DOUBLE, str);
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_READ_COMPLEX_LONG_DOUBLE, str);
       return (NULL);
     }
   str = next;
@@ -491,7 +501,7 @@ mr_load_complex_long_double (char * str, mr_value_t * mr_value)
   imag = strtold (str, &next);
   if (NULL == next)
     {
-      MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_READ_COMPLEX_LONG_DOUBLE, str);
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_READ_COMPLEX_LONG_DOUBLE, str);
       return (NULL);
     }
   str = next;
@@ -504,7 +514,7 @@ mr_load_complex_long_double (char * str, mr_value_t * mr_value)
   if (*str == 'I')
     return (str + 1);
 
-  MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_READ_COMPLEX_LONG_DOUBLE, str);
+  MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_READ_COMPLEX_LONG_DOUBLE, str);
   return (NULL);
 }
 
@@ -624,7 +634,10 @@ mr_value_cast (mr_value_type_t value_type, mr_value_t * mr_value)
       {
         mr_value_t result = { .value_type = value_type };
         if (NULL == mr_value->vt_substr.str)
-          return (MR_FAILURE);
+          {
+            status = MR_FAILURE;
+            break;
+          }
 
         /*
           A number or a name of an enum is copied to a buffer on the stack.
@@ -653,7 +666,8 @@ mr_value_cast (mr_value_type_t value_type, mr_value_t * mr_value)
 
         char * tail = mr_load_var (&result, buf);
         bool parsed = (NULL != tail) && (0 == *tail);
-        if (!parsed)
+        /* the parser of the value reports its own failures */
+        if ((NULL != tail) && !parsed)
           MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNEXPECTED_DATA_AT_THE_END, buf);
         if (buf != stack_buf)
           MR_FREE (buf);
@@ -669,9 +683,14 @@ mr_value_cast (mr_value_type_t value_type, mr_value_t * mr_value)
       {
         mr_value_t result = { .value_type = value_type };
         if (NULL == mr_value->vt_string)
-          return (MR_FAILURE);
+          {
+            status = MR_FAILURE;
+            break;
+          }
         char * tail = mr_load_var (&result, mr_value->vt_string);
-        if ((NULL == tail) || (*tail))
+        if (NULL == tail) /* the parser of the value reports its own failures */
+          return (MR_FAILURE);
+        if (*tail)
           {
             MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNEXPECTED_DATA_AT_THE_END, mr_value->vt_string);
             return (MR_FAILURE);
@@ -688,7 +707,7 @@ mr_value_cast (mr_value_type_t value_type, mr_value_t * mr_value)
   if (MR_SUCCESS == status)
     mr_value->value_type = value_type;
   else
-    MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_WRONG_RESULT_TYPE);
+    MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_WRONG_RESULT_TYPE);
 
   return (status);
 }
@@ -753,10 +772,7 @@ static inline mr_intmax_t mr_intmax_bit_xor (mr_intmax_t x, mr_intmax_t y) { ret
     memset (result, 0, sizeof (*result));				\
     if ((MR_SUCCESS != mr_value_cast (result_type, left)) ||		\
         (MR_SUCCESS != mr_value_cast (result_type, right)))		\
-      {									\
-        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_WRONG_RESULT_TYPE);		\
-        return (MR_FAILURE);						\
-      }									\
+      return (MR_FAILURE); /* the cast reports its failures */	\
     result->value_type = result_type;					\
     __VA_ARGS__;                                                        \
     switch (result_type)                                                \
@@ -765,7 +781,7 @@ static inline mr_intmax_t mr_intmax_bit_xor (mr_intmax_t x, mr_intmax_t y) { ret
       case MR_VT_LONG_DOUBLE: result->vt_long_double = left->vt_long_double OP right->vt_long_double; break; \
       case MR_VT_COMPLEX_LONG_DOUBLE: result->vt_complex_long_double = left->vt_complex_long_double OP right->vt_complex_long_double; break; \
       default:								\
-        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_WRONG_RESULT_TYPE);		\
+        MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_WRONG_RESULT_TYPE);		\
         return (MR_FAILURE);						\
       }									\
     return (MR_SUCCESS);                                                \
@@ -783,15 +799,12 @@ static inline mr_intmax_t mr_intmax_bit_xor (mr_intmax_t x, mr_intmax_t y) { ret
     memset (result, 0, sizeof (*result));				\
     if ((left->value_type > MR_VT_INTMAX) || (right->value_type > MR_VT_INTMAX)) \
       {									\
-        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_WRONG_RESULT_TYPE);		\
+        MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_WRONG_RESULT_TYPE);		\
         return (MR_FAILURE);						\
       }									\
     if ((MR_SUCCESS != mr_value_cast (MR_VT_INTMAX, left)) ||		\
         (MR_SUCCESS != mr_value_cast (MR_VT_INTMAX, right)))		\
-      {									\
-        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_WRONG_RESULT_TYPE);		\
-        return (MR_FAILURE);						\
-      }									\
+      return (MR_FAILURE); /* the cast reports its failures */	\
     result->value_type = MR_VT_INTMAX;					\
     __VA_ARGS__;                                                        \
     result->vt_intmax = mr_intmax_ ## OP_NAME (left->vt_intmax, right->vt_intmax); \

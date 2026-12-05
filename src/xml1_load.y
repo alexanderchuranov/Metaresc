@@ -30,12 +30,22 @@
         MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_REFERENCE_TWICE);
         return (MR_FAILURE);
       }
-    if (MR_SUCCESS != mr_parse_idx (substr->str, &tail, idx))
-      return (MR_FAILURE);
-    while ((tail < end) && isspace (*tail))
-      ++tail;
-    if (tail < end)
-      return (MR_FAILURE);
+    bool parsed = (MR_SUCCESS == mr_parse_idx (substr->str, &tail, idx));
+    if (parsed)
+      {
+        while ((tail < end) && isspace (*tail))
+          ++tail;
+        parsed = (tail >= end);
+      }
+    if (!parsed)
+      {
+        char value[1 << 6];
+        size_t length = MR_MIN (substr->length, sizeof (value) - 1);
+        memcpy (value, substr->str, length);
+        value[length] = 0;
+        MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_READ_REF, value);
+        return (MR_FAILURE);
+      }
     *flags |= flag;
     return (MR_SUCCESS);
   }
@@ -178,14 +188,7 @@ properties: | properties TOK_XML_WS TOK_XML_ID TOK_XML_ASSIGN TOK_XML_PROP_VALUE
     scanner_ctx->load->ptrs.ra[scanner_ctx->parent].flags |= MR_IS_NULL;
 
   if (status != MR_SUCCESS)
-    {
-      char property[1 << 6];
-      size_t length = MR_MIN ($3.length, sizeof (property) - 1);
-      memcpy (property, $3.str, length);
-      property[length] = 0;
-      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_READ_REF, property);
-      YYERROR;
-    }
+    { YYERROR; }
 }
 
 %%

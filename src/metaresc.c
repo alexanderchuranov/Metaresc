@@ -2691,6 +2691,7 @@ mr_strtouintmax (char * str, char ** endptr, int base)
  * @param str string to parse
  * @param endptr receives the end of the parsed number, may be NULL
  * @param idx receives the index
+ * It reports nothing, the caller reports the failure.
  * @return status, failure if there is no number or it is out of range
  */
 mr_status_t
@@ -2700,10 +2701,7 @@ mr_parse_idx (char * str, char ** endptr, mr_idx_t * idx)
   while (isspace ((unsigned char)*s))
     ++s;
   if (!isdigit ((unsigned char)*s))
-    {
-      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_READ_REF, str);
-      return (MR_FAILURE);
-    }
+    return (MR_FAILURE);
 
   int saved_errno = errno;
   errno = 0;
@@ -2711,10 +2709,7 @@ mr_parse_idx (char * str, char ** endptr, mr_idx_t * idx)
   bool overflow = (ERANGE == errno) || (value > (mr_idx_t)-1);
   errno = saved_errno;
   if (overflow)
-    {
-      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_READ_REF, str);
-      return (MR_FAILURE);
-    }
+    return (MR_FAILURE);
   *idx = value;
   return (MR_SUCCESS);
 }

@@ -26,6 +26,17 @@
 
 %code {
 
+/*
+  A failed operation without a result, its operands have wrong types, fails
+  the parse, so it is reported once. A division by zero has a zero result, and
+  the document is loaded.
+*/
+#define MR_CINIT_OP(OP_NAME, RESULT, LEFT, RIGHT) ({			\
+      if (MR_SUCCESS != mr_value_ ## OP_NAME (&(RESULT), &(LEFT), &(RIGHT))) \
+        if (MR_VT_VOID == (RESULT).value_type)				\
+          YYERROR;							\
+    })
+
   /* public: pointers on functions are serialized by the names that dladdr resolves */
   size_t
     cinit_unquote_str (mr_substr_t * src, mr_substr_t * dst)
@@ -190,14 +201,14 @@ compaund
 }
 
 expr:
-expr TOK_CINIT_PLUS expr { mr_value_add (&$$, &$1, &$3); }
-| expr TOK_CINIT_MINUS expr { mr_value_sub (&$$, &$1, &$3); }
-| expr TOK_CINIT_MUL expr { mr_value_mul (&$$, &$1, &$3); }
-| expr TOK_CINIT_DIV expr { mr_value_div (&$$, &$1, &$3); }
-| expr TOK_CINIT_MOD expr { mr_value_mod (&$$, &$1, &$3); }
-| expr TOK_CINIT_BIT_OR expr { mr_value_bit_or (&$$, &$1, &$3); }
-| expr TOK_CINIT_BIT_AND expr { mr_value_bit_and (&$$, &$1, &$3); }
-| expr TOK_CINIT_BIT_XOR expr { mr_value_bit_xor (&$$, &$1, &$3); }
+expr TOK_CINIT_PLUS expr { MR_CINIT_OP (add, $$, $1, $3); }
+| expr TOK_CINIT_MINUS expr { MR_CINIT_OP (sub, $$, $1, $3); }
+| expr TOK_CINIT_MUL expr { MR_CINIT_OP (mul, $$, $1, $3); }
+| expr TOK_CINIT_DIV expr { MR_CINIT_OP (div, $$, $1, $3); }
+| expr TOK_CINIT_MOD expr { MR_CINIT_OP (mod, $$, $1, $3); }
+| expr TOK_CINIT_BIT_OR expr { MR_CINIT_OP (bit_or, $$, $1, $3); }
+| expr TOK_CINIT_BIT_AND expr { MR_CINIT_OP (bit_and, $$, $1, $3); }
+| expr TOK_CINIT_BIT_XOR expr { MR_CINIT_OP (bit_xor, $$, $1, $3); }
 | TOK_CINIT_MINUS expr %prec NEG { $$ = $2; mr_value_neg (&$$); }
 | TOK_CINIT_PLUS expr %prec NEG { $$ = $2; }
 | TOK_CINIT_NUMBER { $$ = $1; }

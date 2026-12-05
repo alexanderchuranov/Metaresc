@@ -64,6 +64,20 @@ yaml_get_anchor (char * anchor, mr_ptrdes_t * ptrdes)
 }
 
 /**
+ * Checks the result of an initialization of an event. libyaml fails it only if
+ * it is out of memory or an argument is wrong, and it does not keep the error.
+ * @param initialized result of the initialization
+ * @return the result, a failure is reported
+ */
+static inline int
+yaml_initialized (int initialized)
+{
+  if (!initialized)
+    MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_YAML_ERROR, "can't create an event");
+  return (initialized);
+}
+
+/**
  * Emits the key of a named node and the event of its value. A reference is
  * emitted as an alias to the anchor of its target, a NULL pointer as an
  * alias to the NULL marker. The event is deleted on error.
@@ -82,9 +96,9 @@ yaml_emit_field (yaml_emitter_t * emitter, yaml_event_t * event, mr_ptrdes_t * p
     {
       yaml_event_t name_event;
       char * name = ptrdes->fdp ? ptrdes->fdp->name.str : MR_DEFAULT_NODE_NAME;
-      if (!yaml_scalar_event_initialize (&name_event, NULL, (yaml_char_t *)YAML_STR_TAG,
-                                         (yaml_char_t*)name, strlen (name),
-                                         1, 0, YAML_PLAIN_SCALAR_STYLE))
+      if (!yaml_initialized (yaml_scalar_event_initialize (&name_event, NULL, (yaml_char_t *)YAML_STR_TAG,
+                                                           (yaml_char_t*)name, strlen (name),
+                                                           1, 0, YAML_PLAIN_SCALAR_STYLE)))
         {
           yaml_event_delete (event);
           return (MR_FAILURE);
@@ -107,13 +121,13 @@ yaml_emit_field (yaml_emitter_t * emitter, yaml_event_t * event, mr_ptrdes_t * p
         snprintf (anchor, MR_ANCHOR_SIZE, MR_YAML_REF_ANCHOR_TMPLT, (uint32_t)ptrs[ptrdes->first_child].idx);
 
       yaml_event_delete (event);
-      if (!yaml_alias_event_initialize (event, (yaml_char_t *)anchor))
+      if (!yaml_initialized (yaml_alias_event_initialize (event, (yaml_char_t *)anchor)))
         return (MR_FAILURE);
     }
   else if (ptrdes->flags & MR_IS_NULL)
     {
       yaml_event_delete (event);
-      if (!yaml_alias_event_initialize (event, (yaml_char_t *)MR_ISNULL))
+      if (!yaml_initialized (yaml_alias_event_initialize (event, (yaml_char_t *)MR_ISNULL)))
         return (MR_FAILURE);
     }
   
@@ -327,9 +341,9 @@ yaml_pre_save_struct (mr_yaml_context_t * mr_yaml_context, mr_ptrdes_t * ptrs, m
   
   yaml_mapping_style_t mapping_style = (mr_yaml_context->level > YAML_FLOW_LEVEL) ? YAML_FLOW_MAPPING_STYLE : YAML_ANY_MAPPING_STYLE;
 
-  if (!yaml_mapping_start_event_initialize (&event, yaml_get_anchor (anchor, &ptrs[idx]),
-                                            (yaml_char_t *)YAML_MAP_TAG,
-                                            1, mapping_style))
+  if (!yaml_initialized (yaml_mapping_start_event_initialize (&event, yaml_get_anchor (anchor, &ptrs[idx]),
+                                                              (yaml_char_t *)YAML_MAP_TAG,
+                                                              1, mapping_style)))
     return (MR_FAILURE);
   
   return (yaml_emit_field (&mr_yaml_context->emitter, &event, ptrs, idx));
@@ -347,7 +361,7 @@ yaml_post_save_struct (mr_yaml_context_t * mr_yaml_context, mr_ptrdes_t * ptrs, 
 {
   yaml_event_t event;
 
-  if (!yaml_mapping_end_event_initialize (&event))
+  if (!yaml_initialized (yaml_mapping_end_event_initialize (&event)))
     return (MR_FAILURE);
   
   if (!yaml_emitter_emit (&mr_yaml_context->emitter, &event))
@@ -378,9 +392,9 @@ yaml_pre_save_array (mr_yaml_context_t * mr_yaml_context, mr_ptrdes_t * ptrs, mr
   if (mr_yaml_context->level > YAML_FLOW_LEVEL)
     sequence_style = YAML_FLOW_SEQUENCE_STYLE;
 
-  if (!yaml_sequence_start_event_initialize (&event, yaml_get_anchor (anchor, &ptrs[idx]),
-                                             (yaml_char_t *)YAML_SEQ_TAG,
-                                             1, sequence_style))
+  if (!yaml_initialized (yaml_sequence_start_event_initialize (&event, yaml_get_anchor (anchor, &ptrs[idx]),
+                                                               (yaml_char_t *)YAML_SEQ_TAG,
+                                                               1, sequence_style)))
     return (MR_FAILURE);
   
   return (yaml_emit_field (&mr_yaml_context->emitter, &event, ptrs, idx));
@@ -398,7 +412,7 @@ yaml_post_save_array (mr_yaml_context_t * mr_yaml_context, mr_ptrdes_t * ptrs, m
 {
   yaml_event_t event;
 
-  if (!yaml_sequence_end_event_initialize (&event))
+  if (!yaml_initialized (yaml_sequence_end_event_initialize (&event)))
     return (MR_FAILURE);
   
   if (!yaml_emitter_emit (&mr_yaml_context->emitter, &event))
@@ -476,7 +490,10 @@ yaml_allocate_ra_str (mr_rarray_t * mr_ra_str)
     mr_ra_str->data.ptr = MR_CALLOC (1, mr_ra_str->alloc_size);
 
   if (NULL == mr_ra_str->data.ptr)
-    return (MR_FAILURE);
+    {
+      MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);
+      return (MR_FAILURE);
+    }
   
   mr_ra_str->data.string[0] = 0;
   mr_ra_str->MR_SIZE = 1;
@@ -623,7 +640,7 @@ yaml_print_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t ord
   
   if (NULL == save_handler)
     {
-      MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNSUPPORTED_NODE_TYPE, mr_type);
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNSUPPORTED_NODE_TYPE, mr_type);
       return (MR_FAILURE);
     }
 
@@ -666,7 +683,7 @@ mr_yaml_save (mr_ptrdes_t * ptrs)
   /* lines of deep flow collections would be wrapped with an indent of their depth */
   yaml_emitter_set_width (&mr_yaml_context.emitter, -1);
 
-  status = yaml_stream_start_event_initialize (&event, YAML_ANY_ENCODING) ? MR_SUCCESS : MR_FAILURE;
+  status = yaml_initialized (yaml_stream_start_event_initialize (&event, YAML_ANY_ENCODING)) ? MR_SUCCESS : MR_FAILURE;
   if (MR_SUCCESS != status)
     goto cleanup;
   
@@ -674,7 +691,7 @@ mr_yaml_save (mr_ptrdes_t * ptrs)
   if (MR_SUCCESS != status)
     goto cleanup;
 
-  status = yaml_document_start_event_initialize (&event, NULL, NULL, NULL, 0) ? MR_SUCCESS : MR_FAILURE;
+  status = yaml_initialized (yaml_document_start_event_initialize (&event, NULL, NULL, NULL, 0)) ? MR_SUCCESS : MR_FAILURE;
   if (MR_SUCCESS != status)
     goto cleanup;
 
@@ -686,7 +703,7 @@ mr_yaml_save (mr_ptrdes_t * ptrs)
   if (MR_SUCCESS != status)
     goto cleanup;
 
-  status = yaml_document_end_event_initialize (&event, 0) ? MR_SUCCESS : MR_FAILURE;
+  status = yaml_initialized (yaml_document_end_event_initialize (&event, 0)) ? MR_SUCCESS : MR_FAILURE;
   if (MR_SUCCESS != status)
     goto cleanup;
   
@@ -694,7 +711,7 @@ mr_yaml_save (mr_ptrdes_t * ptrs)
   if (MR_SUCCESS != status)
     goto cleanup;
 
-  status = yaml_stream_end_event_initialize (&event) ? MR_SUCCESS : MR_FAILURE;
+  status = yaml_initialized (yaml_stream_end_event_initialize (&event)) ? MR_SUCCESS : MR_FAILURE;
   if (MR_SUCCESS != status)
     goto cleanup;
 
@@ -702,8 +719,10 @@ mr_yaml_save (mr_ptrdes_t * ptrs)
 
  cleanup:
 
-  if (mr_yaml_context.emitter.error != YAML_NO_ERROR)
-    MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_YAML_ERROR, mr_yaml_context.emitter.problem);
+  /* the output handler fails only if the string can not grow, and that is reported */
+  if ((mr_yaml_context.emitter.error != YAML_NO_ERROR) && (mr_yaml_context.emitter.error != YAML_WRITER_ERROR))
+    MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_YAML_ERROR,
+                mr_yaml_context.emitter.problem ? mr_yaml_context.emitter.problem : "emitter failed");
   
   yaml_emitter_delete (&mr_yaml_context.emitter);
 

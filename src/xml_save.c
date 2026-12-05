@@ -491,10 +491,13 @@ mr_xml1_save (mr_ptrdes_t * ptrs)
   if (NULL == mr_ra_str.data.ptr)
     return (NULL);
 
-  mr_ptrs_dfs (ptrs, xml1_print_node, &mr_ra_str);
-
-  if (mr_ra_append_char (&mr_ra_str, '\n') < 0)
-    return (NULL);
+  if ((MR_SUCCESS != mr_ptrs_dfs (ptrs, xml1_print_node, &mr_ra_str)) ||
+      (mr_ra_append_char (&mr_ra_str, '\n') < 0))
+    {
+      if (mr_ra_str.data.ptr)
+        MR_FREE (mr_ra_str.data.ptr);
+      return (NULL);
+    }
 
   return (mr_ra_str.data.ptr);
 }
@@ -624,7 +627,11 @@ mr_xml2_save (mr_ptrdes_t * ptrs)
     {
       xml2_save_context_t xml2_save_context = { .mr_ra_str = &mr_ra_str, .doc = doc, };
       /* the root is the root element of the document before its children are added */
-      mr_ptrs_dfs (ptrs, xml2_save_node, &xml2_save_context);
+      if (MR_SUCCESS != mr_ptrs_dfs (ptrs, xml2_save_node, &xml2_save_context))
+        {
+          xmlFreeDoc (doc);
+          doc = NULL;
+        }
     }
 
   if (mr_ra_str.data.ptr)

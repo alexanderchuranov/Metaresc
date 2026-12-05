@@ -581,7 +581,7 @@ array = {
 
 In case of failure, the serialization macro will return `NULL`. More
 details on error handling could be found in section [Error
-handling](#error_handling).
+handling](#error-handling).
 Memory allocated by serialization macros must be deallocated by
 `MR_FREE` function. More details on memory allocation could be found
 in section [Memory allocation](#memory_allocation)
@@ -625,7 +625,7 @@ for how those macros could be used:
 * the same macro with 2 arguments `(type, src)` will return a
   structure of designated type. Error handling in this case could be
   intercepted via logging callback described in [Error
-  handling](#error_handling) section.
+  handling](#error-handling) section.
 
 Example below demonstrates the concept:
 ```c
@@ -2314,6 +2314,24 @@ cmp (a, c) = 0
 ## Internals
 
 ### Error handling
+
+A save macro returns `NULL` (`MR_SAVE_XDR` returns `MR_FAILURE`) and a
+load macro returns `MR_FAILURE` if it fails. The 2 arguments form of a
+load macro returns a structure filled with zeros. A save of a `NULL`
+pointer is a failure.
+
+Every failed call reports one message with the log level `MR_LL_ERROR`
+or `MR_LL_FATAL` (out of memory), which names the cause. A successful
+call reports no errors. Messages of the level `MR_LL_WARN` tell about
+oddities, for example a truncated string or an unknown XML entity, and
+the call may still succeed. Libraries that parse XML and YAML may print
+messages of their own.
+
+By default messages of the level `mr_conf.log_level` and above are
+printed to `stderr`. A function of the type `mr_msg_handler_t` assigned
+to `mr_conf.msg_handler` receives all messages instead, and
+`mr_message_format()` makes the text of a message from its
+`message_id` and `args`.
 
 ### Memory allocation
 

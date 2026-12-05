@@ -861,6 +861,238 @@ START_TEST (names_with_a_huge_difference_of_lengths) {
 } END_TEST
 #endif /* HAVE_BISON_FLEX */
 
+/*
+  A failed save or load of a text format reports a single error, and a
+  successful one reports none. Warnings are allowed next to them.
+*/
+TYPEDEF_ENUM (reported_color_t, REPORTED_RED, REPORTED_GREEN);
+TYPEDEF_STRUCT (reported_obj_t,
+                (char *, str),
+                (int8_t, small),
+                (reported_color_t, color),
+                (int32_t *, ptr, , , { "count" }, "count_field_name"),
+                (uint32_t, count),
+                (int32_t *, ref));
+
+#ifdef HAVE_LIBXML2
+#define REPORTED_XML2(F) F (XML2)
+#else /* ! HAVE_LIBXML2 */
+#define REPORTED_XML2(F)
+#endif /* HAVE_LIBXML2 */
+#ifdef HAVE_LIBYAML
+#define REPORTED_YAML(F) F (YAML)
+#else /* ! HAVE_LIBYAML */
+#define REPORTED_YAML(F)
+#endif /* HAVE_LIBYAML */
+#ifdef HAVE_BISON_FLEX
+#define REPORTED_BISON(F) F (CINIT) F (JSON) F (SCM) F (XML1)
+#else /* ! HAVE_BISON_FLEX */
+#define REPORTED_BISON(F)
+#endif /* HAVE_BISON_FLEX */
+#define REPORTED_FORMATS(F) REPORTED_BISON (F) REPORTED_XML2 (F) REPORTED_YAML (F)
+
+TYPEDEF_FUNC (char *, reported_save_t, (reported_obj_t *));
+TYPEDEF_FUNC (mr_status_t, reported_load_t, (char *, reported_obj_t *));
+TYPEDEF_FUNC (void, reported_load_value_t, (char *));
+
+#define REPORTED_FUNCS(METHOD)						\
+  static char * reported_save_ ## METHOD (reported_obj_t * x)		\
+  {									\
+    return (MR_SAVE_ ## METHOD (reported_obj_t, x));			\
+  }									\
+  static mr_status_t reported_load_ ## METHOD (char * str, reported_obj_t * y) \
+  {									\
+    return (MR_LOAD_ ## METHOD (reported_obj_t, str, y));		\
+  }									\
+  static void reported_load_value_ ## METHOD (char * str)		\
+  {									\
+    reported_obj_t y = MR_LOAD_ ## METHOD (reported_obj_t, str);	\
+    MR_FREE_RECURSIVELY (reported_obj_t, &y);				\
+  }
+
+REPORTED_FORMATS (REPORTED_FUNCS);
+
+typedef struct {
+  char * name;
+  reported_save_t save;
+  reported_load_t load;
+  reported_load_value_t load_value;
+} reported_format_t;
+
+#define REPORTED_ROW(METHOD) { #METHOD, reported_save_ ## METHOD, reported_load_ ## METHOD, reported_load_value_ ## METHOD, },
+static reported_format_t reported_formats[] = { REPORTED_FORMATS (REPORTED_ROW) };
+
+static int reported_errors;
+static long reported_allocations = -1;
+static void * (*reported_calloc) (const char *, const char *, int, size_t, size_t);
+static void * (*reported_realloc) (const char *, const char *, int, void *, size_t);
+
+static void
+reported_msg_handler (const char * file_name, const char * func_name, int line, mr_log_level_t log_level, mr_message_id_t message_id, va_list args)
+{
+  if (log_level >= MR_LL_ERROR)
+    ++reported_errors;
+}
+
+static void *
+reported_failing_calloc (const char * filename, const char * function, int line, size_t count, size_t size)
+{
+  return ((0 == reported_allocations--) ? NULL : reported_calloc (filename, function, line, count, size));
+}
+
+static void *
+reported_failing_realloc (const char * filename, const char * function, int line, void * ptr, size_t size)
+{
+  return ((0 == reported_allocations--) ? NULL : reported_realloc (filename, function, line, ptr, size));
+}
+
+/* loads a document and checks that a failed load reports a single error, and a successful one nothing */
+static mr_status_t
+reported_check_load (reported_format_t * format, char * doc, char * what)
+{
+  reported_obj_t y;
+  reported_errors = 0;
+  mr_status_t status = format->load (doc, &y);
+  reported_allocations = -1;
+  ck_assert_msg (reported_errors == (MR_SUCCESS != status), "%s: %d errors for a load with status %d: %s",
+                 format->name, reported_errors, (int)status, what);
+  if (MR_SUCCESS == status)
+    MR_FREE_RECURSIVELY (reported_obj_t, &y);
+  return (status);
+}
+
+/* a load that must fail */
+static void
+reported_check_failure (reported_format_t * format, char * doc)
+{
+  ck_assert_msg (MR_SUCCESS != reported_check_load (format, doc, doc ? doc : "NULL"), "%s: loaded %s", format->name, doc ? doc : "NULL");
+  reported_errors = 0;
+  format->load_value (doc);
+  ck_assert_msg (1 == reported_errors, "%s: %d errors for a load by value of %s", format->name, reported_errors, doc ? doc : "NULL");
+}
+
+/* replaces the first occurrence of a substring */
+static char *
+reported_replace (char * str, char * old, char * new)
+{
+  char * found = strstr (str, old);
+  ck_assert_msg (NULL != found, "'%s' is not found in %s", old, str);
+  char * result = calloc (strlen (str) + strlen (new) + 1, sizeof (*result));
+  ck_assert (NULL != result);
+  memcpy (result, str, found - str);
+  strcat (result, new);
+  strcat (result, found + strlen (old));
+  return (result);
+}
+
+START_TEST (text_single_error_per_failed_call) {
+  int32_t numbers[] = { 1, 2 };
+  reported_obj_t x = { .str = "string", .small = -3, .color = REPORTED_GREEN, .ptr = numbers, .count = 2, .ref = &numbers[1], };
+
+  mr_conf_init ();
+  mr_msg_handler_t save_msg_handler = mr_conf.msg_handler;
+  reported_calloc = mr_conf.mr_mem.calloc;
+  reported_realloc = mr_conf.mr_mem.realloc;
+  mr_conf.msg_handler = reported_msg_handler;
+
+  size_t i;
+  for (i = 0; i < sizeof (reported_formats) / sizeof (reported_formats[0]); ++i)
+    {
+      reported_format_t * format = &reported_formats[i];
+
+      reported_errors = 0;
+      ck_assert (NULL == format->save (NULL));
+      ck_assert_msg (1 == reported_errors, "%s: %d errors for a save of NULL", format->name, reported_errors);
+
+      reported_errors = 0;
+      char * doc = format->save (&x);
+      ck_assert (NULL != doc);
+      ck_assert_msg (0 == reported_errors, "%s: %d errors for a save", format->name, reported_errors);
+      ck_assert (MR_SUCCESS == reported_check_load (format, doc, doc));
+
+      reported_check_failure (format, NULL);
+      reported_check_failure (format, "{");
+      reported_check_failure (format, "}");
+
+      /* an unknown name of an enum */
+      char * bad = reported_replace (doc, "REPORTED_GREEN", "REPORTED_BLUE");
+      reported_check_failure (format, bad);
+      free (bad);
+
+      /* every prefix of the document */
+      size_t length = strlen (doc), n;
+      for (n = 0; n < length; ++n)
+        {
+          char * prefix = strndup (doc, n);
+          reported_check_load (format, prefix, prefix);
+          free (prefix);
+        }
+
+      mr_conf.mr_mem.calloc = reported_failing_calloc;
+      mr_conf.mr_mem.realloc = reported_failing_realloc;
+
+      mr_status_t status = MR_FAILURE;
+      for (n = 0; MR_SUCCESS != status; ++n)
+        {
+          reported_allocations = n;
+          status = reported_check_load (format, doc, "failed allocation");
+        }
+
+      char * saved = NULL;
+      for (n = 0; NULL == saved; ++n)
+        {
+          reported_errors = 0;
+          reported_allocations = n;
+          saved = format->save (&x);
+          reported_allocations = -1;
+          ck_assert_msg (reported_errors == (NULL == saved), "%s: %d errors for a save, failed allocation %zu", format->name, reported_errors, n);
+        }
+      /* a document is not returned in parts */
+      ck_assert_msg (0 == strcmp (doc, saved), "%s: failed allocation %zu gives %s", format->name, n - 1, saved);
+      MR_FREE (saved);
+      MR_FREE (doc);
+
+      mr_conf.mr_mem.calloc = reported_calloc;
+      mr_conf.mr_mem.realloc = reported_realloc;
+    }
+
+#ifdef HAVE_BISON_FLEX
+  reported_format_t cinit = { "CINIT", reported_save_CINIT, reported_load_CINIT, reported_load_value_CINIT, };
+  reported_format_t json = { "JSON", reported_save_JSON, reported_load_JSON, reported_load_value_JSON, };
+  reported_format_t scm = { "SCM", reported_save_SCM, reported_load_SCM, reported_load_value_SCM, };
+  reported_format_t xml1 = { "XML1", reported_save_XML1, reported_load_XML1, reported_load_value_XML1, };
+
+  /* a number with nested content */
+  reported_check_failure (&cinit, "{.small = {1}}");
+  reported_check_failure (&json, "{\"small\": [1]}");
+  /* wrong types of operands of an expression */
+  reported_check_failure (&cinit, "{.small = 1.5 % 2}");
+  reported_check_failure (&cinit, "{.small = 1 + (1.5 % 2) * 3}");
+  reported_check_failure (&cinit, "{.small = REPORTED_BLUE | 1}");
+  /* a division by zero is a warning */
+  ck_assert (MR_SUCCESS == reported_check_load (&cinit, "{.small = 1 / 0}", "division by zero"));
+  /* wrong reference indexes */
+  reported_check_failure (&cinit, "{.ref = /* ref = 99999999999999999999 */ 0}");
+  reported_check_failure (&scm, "(; (ref . 99999999999999999999)\n)");
+  reported_check_failure (&xml1, "<?xml version=\"1.0\"?>\n<_ ref=\"x\"></_>");
+  reported_check_failure (&xml1, "<?xml version=\"1.0\"?>\n<_ ref=\"1\" ref=\"1\"></_>");
+#endif /* HAVE_BISON_FLEX */
+
+#ifdef HAVE_LIBXML2
+  reported_format_t xml2 = { "XML2", reported_save_XML2, reported_load_XML2, reported_load_value_XML2, };
+  reported_check_failure (&xml2, "<?xml version=\"1.0\"?>\n<_ ref=\"x\"></_>");
+#endif /* HAVE_LIBXML2 */
+
+#ifdef HAVE_LIBYAML
+  reported_format_t yaml = { "YAML", reported_save_YAML, reported_load_YAML, reported_load_value_YAML, };
+  reported_check_failure (&yaml, "small:\n- 1\n");
+  reported_check_failure (&yaml, "ptr: &ref_idx_99999999999999999999 []\n");
+  reported_check_failure (&yaml, "? [small]\n: 1\n");
+#endif /* HAVE_LIBYAML */
+
+  mr_conf.msg_handler = save_msg_handler;
+} END_TEST
+
 MAIN_TEST_SUITE ((cinit_load_reference_index_is_not_node_index, "size of a reference is checked against the node it resolves to"),
                  (load_duplicate_reference_index, "two nodes with the same reference index are rejected"),
                  (ref_idx_set_save, "the set of reference indexes is serializable"),
@@ -889,6 +1121,7 @@ MAIN_TEST_SUITE ((cinit_load_reference_index_is_not_node_index, "size of a refer
                  (quoted_values_load, "values with escapes are decoded when they are loaded"),
                  (quoted_values_decoded_in_place, "values with escapes are limited by the destination")
                  , (xml_unquote_stays_in_substring, "XML entities are not read beyond a substring")
+                 , (text_single_error_per_failed_call, "a failed save or load of a text format reports a single error")
 #ifdef HAVE_BISON_FLEX
                  , (unquote_functions_resolved, "unquote functions of the parsers are resolved by name")
                  , (names_with_a_huge_difference_of_lengths, "names longer than 2^32 characters are not truncated in comparison")

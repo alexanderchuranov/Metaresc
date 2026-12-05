@@ -122,7 +122,7 @@ mr_set_crossref (mr_ra_ptrdes_t * ptrs, mr_idx_t idx, mr_idx_t target)
 
   if ((MR_TYPE_POINTER != ptrdes->mr_type) && (MR_TYPE_STRING != ptrdes->mr_type))
     {
-      MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNEXPECTED_TARGET_TYPE, ptrdes->mr_type);
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNEXPECTED_TARGET_TYPE, ptrdes->mr_type);
       return (MR_FAILURE);
     }
 
@@ -143,7 +143,7 @@ mr_set_crossref (mr_ra_ptrdes_t * ptrs, mr_idx_t idx, mr_idx_t target)
     {
       if (NULL == data)
         {
-          MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNEXPECTED_NULL_POINTER);
+          MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNEXPECTED_NULL_POINTER);
           return (MR_FAILURE);
         }
       data = *(void**)data;
@@ -207,11 +207,8 @@ mr_status_t
 mr_ref_idx_set_add (mr_ref_idx_set_t * set, mr_idx_t node)
 {
   mr_ptr_t * found = mr_ic_add (&set->ic, (uintptr_t)node);
-  if (NULL == found)
-    {
-      MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);
-      return (MR_FAILURE);
-    }
+  if (NULL == found) /* the collection reports the failure */
+    return (MR_FAILURE);
   if (found->uintptr != node)
     {
       MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_IDS_COLLISION, MR_REF_IDX, set->ra[node].idx);
@@ -550,8 +547,12 @@ mr_load_cast (mr_value_t * mr_value, mr_value_type_t value_type, mr_ptrdes_t * p
 {
   if ((MR_VT_SUBSTR_POS != ptrdes->value_type) || (NULL == load->str))
     {
+      /* a node with child nodes, or without any content, has no value */
       if (MR_SUCCESS != mr_ptrdes_to_mr_value (mr_value, ptrdes, load->str))
-        return (MR_FAILURE);
+        {
+          MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_NO_VALUE, ptrdes->fdp && ptrdes->fdp->name.str ? ptrdes->fdp->name.str : MR_DEFAULT_NODE_NAME);
+          return (MR_FAILURE);
+        }
       return (mr_value_cast (value_type, mr_value));
     }
 
@@ -651,7 +652,7 @@ mr_load_integer (mr_idx_t idx, mr_load_t * load)
         }
       break;
     default:
-      MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNEXPECTED_TARGET_TYPE, ptrdes->mr_type);
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNEXPECTED_TARGET_TYPE, ptrdes->mr_type);
       return (MR_FAILURE);
     }
   return (MR_SUCCESS);
@@ -751,7 +752,7 @@ mr_load_func (mr_idx_t idx, mr_load_t * load)
         break;
 
       default:
-        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNEXPECTED_TARGET_TYPE, ptrdes->value_type);
+        MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNEXPECTED_TARGET_TYPE, ptrdes->value_type);
         status = MR_FAILURE;
         break;
       }
@@ -803,7 +804,7 @@ mr_load_float (mr_idx_t idx, mr_load_t * load)
       MR_FOREACH (CASE_SET_FLOAT_BY_TYPE, float, double, long double);
 
     default:
-      MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNEXPECTED_TARGET_TYPE, mr_value.value_type);
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNEXPECTED_TARGET_TYPE, mr_value.value_type);
       return (MR_FAILURE);
     }
   return (MR_SUCCESS);
@@ -832,7 +833,7 @@ mr_load_complex (mr_idx_t idx, mr_load_t * load)
       MR_FOREACH (CASE_SET_COMPLEX_BY_TYPE, complex_float_t, complex_double_t, complex_long_double_t);
 
     default:
-      MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNEXPECTED_TARGET_TYPE, mr_value.value_type);
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNEXPECTED_TARGET_TYPE, mr_value.value_type);
       return (MR_FAILURE);
     }
   return (MR_SUCCESS);
@@ -924,7 +925,7 @@ mr_load_char (mr_idx_t idx, mr_load_t * load)
     case MR_VT_EXTERNAL_STRING:
       if (NULL == ptrdes->vt_string)
         {
-          MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNEXPECTED_NULL_POINTER);
+          MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNEXPECTED_NULL_POINTER);
           status = MR_FAILURE;
           break;
         }
@@ -1026,7 +1027,7 @@ mr_load_string (mr_idx_t idx, mr_load_t * load)
           break;
 
         default:
-          MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNEXPECTED_TARGET_TYPE, ptrdes->value_type);
+          MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNEXPECTED_TARGET_TYPE, ptrdes->value_type);
           status = MR_FAILURE;
           break;
         }
@@ -1126,7 +1127,7 @@ mr_load_char_array (mr_idx_t idx, mr_load_t * load)
       break;
 
     default:
-      MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNEXPECTED_TARGET_TYPE, ptrdes->value_type);
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNEXPECTED_TARGET_TYPE, ptrdes->value_type);
       status = MR_FAILURE;
       break;
     }
@@ -1222,7 +1223,7 @@ mr_load_struct (mr_idx_t idx, mr_load_t * load)
   /* get pointer on structure descriptor */
   if (NULL == tdp)
     {
-      MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_NO_TYPE_DESCRIPTOR, "unknown");
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_NO_TYPE_DESCRIPTOR, "unknown");
       return (MR_FAILURE);
     }
 
@@ -1246,7 +1247,7 @@ mr_load_struct (mr_idx_t idx, mr_load_t * load)
 
       if (NULL == fdp)
         {
-          MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNKNOWN_SUBNODE, tdp->type.str, name);
+          MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNKNOWN_SUBNODE, tdp->type.str, name);
           status = MR_FAILURE;
           continue;
         }
@@ -1327,7 +1328,7 @@ mr_load_array (mr_idx_t idx, mr_load_t * load)
     {
       if (ptrs->ra[idx].first_child != MR_NULL_IDX)
         {
-          MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_RANGE_CHECK, fd_.name.str);
+          MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_RANGE_CHECK, fd_.name.str);
           return (MR_FAILURE);
         }
       return (MR_SUCCESS);
@@ -1335,7 +1336,7 @@ mr_load_array (mr_idx_t idx, mr_load_t * load)
 
   if (0 == fd_.stype.size)
     {
-      MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_ZERO_SIZE_FIELD, fd_.name.str);
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_ZERO_SIZE_FIELD, fd_.name.str);
       return (MR_FAILURE);
     }
 
@@ -1362,7 +1363,7 @@ mr_load_array (mr_idx_t idx, mr_load_t * load)
       /* check if array index is in range */
       if (i >= count)
         {
-          MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_RANGE_CHECK, fd_.name.str);
+          MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_RANGE_CHECK, fd_.name.str);
           return (MR_FAILURE);
         }
       /* load recursively */
@@ -1771,7 +1772,10 @@ mr_load_pointer_postponed (mr_idx_t idx, mr_load_t * load)
   mr_idx_t node;
 
   if (NULL == data)
-    return (MR_FAILURE);
+    {
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNEXPECTED_NULL_POINTER);
+      return (MR_FAILURE);
+    }
 
   *data = NULL; /* default initializer */
   if (ptrdes->flags & MR_IS_NULL)
@@ -1819,7 +1823,11 @@ mr_load_pointer_postponed (mr_idx_t idx, mr_load_t * load)
   if (fd_.stype.size == 0)
     fd_.stype.size = fd_.stype.tdp ? fd_.stype.tdp->size : 0;
   if (fd_.stype.size == 0)
-    return (MR_FAILURE);
+    {
+      char * name = ptrs->ra[idx].fdp ? ptrs->ra[idx].fdp->name.str : NULL;
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNKNOWN_ELEMENT_SIZE, name ? name : MR_DEFAULT_NODE_NAME);
+      return (MR_FAILURE);
+    }
 
   /* allocate memory */
   *data = MR_CALLOC (count, fd_.stype.size);
@@ -1928,7 +1936,7 @@ mr_load (void * data, mr_fd_t * fdp, mr_idx_t idx, mr_load_t * load)
 
   if (NULL == data)
     {
-      MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_NULL_POINTER);
+      MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_NULL_POINTER);
       return (MR_FAILURE);
     }
 
@@ -1941,7 +1949,7 @@ mr_load (void * data, mr_fd_t * fdp, mr_idx_t idx, mr_load_t * load)
   if ((ptrs->ra[idx].flags & MR_IS_TYPED) && ptrs->ra[idx].fdp)
     if (fdp->stype.tdp != ptrs->ra[idx].fdp->stype.tdp)
       {
-        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_NODE_TYPE_MISSMATCH, fdp->name.str,
+        MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_NODE_TYPE_MISSMATCH, fdp->name.str,
                     fdp->stype.tdp ? fdp->stype.tdp->type.str : "undefined",
                     ptrs->ra[idx].fdp->stype.tdp ? ptrs->ra[idx].fdp->stype.tdp->type.str : "undefined");
         return (MR_FAILURE);
@@ -1951,7 +1959,7 @@ mr_load (void * data, mr_fd_t * fdp, mr_idx_t idx, mr_load_t * load)
     if (ptrs->ra[idx].fdp->name.str)
       if (0 != strcmp (fdp->name.str, ptrs->ra[idx].fdp->name.str))
         {
-          MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_NODE_NAME_MISSMATCH, fdp->name.str, ptrs->ra[idx].fdp->name.str);
+          MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_NODE_NAME_MISSMATCH, fdp->name.str, ptrs->ra[idx].fdp->name.str);
           return (MR_FAILURE);
         }
 
@@ -1981,7 +1989,7 @@ mr_load (void * data, mr_fd_t * fdp, mr_idx_t idx, mr_load_t * load)
   if (load_handler != NULL)
     status = load_handler (idx, load);
   else
-    MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNSUPPORTED_NODE_TYPE, fdp->stype.mr_type);
+    MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNSUPPORTED_NODE_TYPE, fdp->stype.mr_type);
 
   /* set cross references at the upper level */
   if (1 == idx)

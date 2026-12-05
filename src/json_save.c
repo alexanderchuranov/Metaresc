@@ -411,7 +411,12 @@ mr_json_save (mr_ptrdes_t * ptrs)
   if (NULL == mr_ra_str.data.string)
     return (NULL);
 
-  mr_ptrs_dfs (ptrs, json_print_node, &mr_ra_str);
+  if (MR_SUCCESS != mr_ptrs_dfs (ptrs, json_print_node, &mr_ra_str))
+    {
+      if (mr_ra_str.data.string)
+        MR_FREE (mr_ra_str.data.string);
+      return (NULL);
+    }
 
   return (mr_ra_str.data.string);
 }

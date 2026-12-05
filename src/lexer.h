@@ -14,7 +14,7 @@ TYPEDEF_STRUCT (mr_token_lloc_t, ATTRIBUTES ( , "token location"),
                 );
 
 #define MR_PARSE_ERROR(LLOCP, SCANNER, ERROR_MSG)			\
-  MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_PARSE_ERROR, ERROR_MSG,		\
+  MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_PARSE_ERROR, ERROR_MSG,		\
               (LLOCP)->start.lineno, (LLOCP)->start.column, (LLOCP)->end.lineno, (LLOCP)->end.column)
 
 /**
@@ -126,11 +126,14 @@ static inline void mr_get_id (mr_substr_t * substr, char * start)
     mr_scanner_context_t scanner_ctx = { .lloc.lineno = 1, .load = load };                    \
     if (NULL == str)                                                                          \
       {                                                                                       \
-        MR_MESSAGE (MR_LL_WARN, MR_MESSAGE_UNEXPECTED_NULL_POINTER);                          \
+        MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_UNEXPECTED_NULL_POINTER);                         \
         return (MR_FAILURE);                                                                  \
       }                                                                                       \
     if (mr_ ## METHOD ## _lex_init_extra (&scanner_ctx, &scanner))                            \
-      return (MR_FAILURE);                                                                    \
+      {                                                                                       \
+        MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);                                   \
+        return (MR_FAILURE);                                                                  \
+      }                                                                                       \
     /* the lexer and the parser write into the text, so they get a copy with two zeros at the end */ \
     size_t length = strlen (str);                                                             \
     char * text = mr_ ## METHOD ## _alloc (length + 2, scanner);                              \
@@ -143,7 +146,9 @@ static inline void mr_get_id (mr_substr_t * substr, char * start)
         text[length] = text[length + 1] = 0;                                                  \
         scanner_ctx.buf = text;                                                               \
         YY_BUFFER_STATE buffer = mr_ ## METHOD ## __scan_buffer (&text[length], 2, scanner);  \
-        if (NULL != buffer)                                                                   \
+        if (NULL == buffer)                                                                   \
+          MR_MESSAGE (MR_LL_FATAL, MR_MESSAGE_OUT_OF_MEMORY);                                 \
+        else                                                                                  \
           {                                                                                   \
             buffer->yy_buf_pos = text;                                                        \
             if (0 == mr_ ## METHOD ## _parse (scanner))                                       \

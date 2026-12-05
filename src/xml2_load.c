@@ -28,7 +28,10 @@ mr_load_xml_property (xmlNodePtr node, char * property_name, mr_idx_t * idx, mr_
           fail = true;
         }
       else if (MR_SUCCESS != mr_parse_idx (property, &tail, idx))
-        fail = true;
+        {
+          MR_MESSAGE (MR_LL_ERROR, MR_MESSAGE_READ_REF, property);
+          fail = true;
+        }
       else
         {
           while (isspace ((unsigned char)*tail))
