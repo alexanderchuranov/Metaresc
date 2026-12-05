@@ -453,6 +453,40 @@ START_TEST (allocation_bounded_by_stream)
   ASSERT_ALLOCATION_BOUNDED (hostile_alloc_bytes_t, 0, 0xFFFFFFFC);
   /* a dynamic string has a single element with its own length */
   ASSERT_ALLOCATION_BOUNDED (hostile_alloc_dyn_t, 0, 1, 0xFFFFFFF0);
+  /* the size of the block of a dynamic string is ignored, the element is not allocated with it */
+  ASSERT_ALLOCATION_BOUNDED (hostile_alloc_dyn_t, 0, 0x10000000);
+} END_TEST
+
+/* a pointer starts with its flags and the size of its block in bytes, the elements follow */
+TYPEDEF_STRUCT (hostile_block_t, (int32_t *, ptr));
+
+static mr_status_t
+load_block (int count, uint32_t * words)
+{
+  mr_rarray_t ra = encode_words (count, words);
+  hostile_block_t x;
+  memset (&x, 0, sizeof (x));
+  mr_status_t status = MR_LOAD_XDR_RA (hostile_block_t, &ra, &x);
+  if (MR_SUCCESS == status)
+    {
+      ck_assert_msg ((NULL != x.ptr) && (5 == *x.ptr), "a loaded pointer has no element with the value of the stream");
+      MR_FREE_RECURSIVELY (hostile_block_t, &x);
+    }
+  MR_FREE (ra.data.ptr);
+  return (status);
+}
+
+#define LOAD_BLOCK(...) ({                                              \
+      uint32_t words[] = { __VA_ARGS__ };                               \
+      load_block (sizeof (words) / sizeof (words[0]), words);           \
+    })
+
+START_TEST (partial_element_rejected)
+{
+  ck_assert_msg (MR_SUCCESS == LOAD_BLOCK (0, sizeof (int32_t), 5), "block of one element failed to load");
+  ck_assert_msg (MR_FAILURE == LOAD_BLOCK (0, 0), "empty block was accepted");
+  ck_assert_msg (MR_FAILURE == LOAD_BLOCK (0, sizeof (int32_t) - 1), "block smaller than an element was accepted");
+  ck_assert_msg (MR_FAILURE == LOAD_BLOCK (0, sizeof (int32_t) + 2, 5), "block with a part of an element was accepted");
 } END_TEST
 
 /* blocks larger than the chunk that the loader allocates ahead still load */
@@ -566,6 +600,7 @@ MAIN_TEST_SUITE ((valid_char_array_roundtrips, "valid char array round-trips"),
                  (long_name_of_registered_pointer_branch, "a long name of a branch of mr_ptr_t loads"),
                  (allocation_bounded_by_stream, "a size in a short stream does not allocate memory the stream does not have"),
                  (big_blocks_roundtrip, "blocks larger than the chunk of the loader round-trip"),
+                 (partial_element_rejected, "a block of a pointer holds whole elements"),
                  (char_array_pointer_elements, "elements of pointers on char arrays have a fixed size"),
                  (valid_int_array_roundtrips, "valid int array round-trips"),
                  (oversized_char_array_rejected, "oversized char array length rejected"),
