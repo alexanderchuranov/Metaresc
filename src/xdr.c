@@ -1202,44 +1202,13 @@ xdr_save_pointer (XDR * xdrs, mr_idx_t idx, mr_ra_ptrdes_t * ptrs)
 }
 
 /**
- * Moves the nodes of what is stored in an element of a pointer, when the element
- * has moved: the node of the element and the nodes of everything inside of it.
- * The elements of a nested pointer are stored in a block of their own, so the
- * walk does not descend into them, and every node is moved only with its block.
- * @param ptrs resizeable array with pointers descriptors
- * @param element index of the node of the element
- * @param shift difference of the new and the old address of the element
- */
-static void
-xdr_move_element (mr_ra_ptrdes_t * ptrs, mr_idx_t element, uintptr_t shift)
-{
-  mr_idx_t node = element;
-
-  for (;;)
-    {
-      mr_ptrdes_t * ptrdes = &ptrs->ra[node];
-      ptrdes->data.uintptr += shift;
-
-      /* only pointers and strings can be references, their first child is the index of the target */
-      if ((MR_TYPE_POINTER != ptrdes->mr_type) && (MR_TYPE_STRING != ptrdes->mr_type) &&
-          (MR_NULL_IDX != ptrdes->first_child))
-        node = ptrdes->first_child;
-      else
-        {
-          while ((node != element) && (MR_NULL_IDX == ptrs->ra[node].next))
-            node = ptrs->ra[node].parent;
-          if (node == element)
-            break;
-          node = ptrs->ra[node].next;
-        }
-    }
-}
-
-/**
  * Updates nodes of the elements of a pointer that were loaded into an old block
  * of the elements. A node of an element, or of its field, points into the block
  * that was current while the element was loaded. Every element is checked, as a
- * block may return to an address that it has had before.
+ * block may return to an address that it has had before. The nodes of a moved
+ * element are the node of the element and the nodes of everything inside of it.
+ * The elements of a nested pointer are stored in a block of their own, so the
+ * walk does not descend into them, and every node is moved only with its block.
  * @param ptrs resizeable array with pointers descriptors
  * @param idx index of the node of the pointer, the elements are its children
  * @param block the final block of the elements
@@ -1250,12 +1219,33 @@ xdr_move_elements (mr_ra_ptrdes_t * ptrs, mr_idx_t idx, uintptr_t block, size_t 
 {
   mr_idx_t element;
 
-  for (element = ptrs->ra[idx].first_child; element != MR_NULL_IDX; element = ptrs->ra[element].next, block += size)
+  for (element = ptrs->ra[idx].first_child; element != MR_NULL_IDX; element = ptrs->ra[element].next)
     {
       /* integers: the old blocks are freed */
       uintptr_t shift = block - ptrs->ra[element].data.uintptr;
-      if (shift != 0)
-        xdr_move_element (ptrs, element, shift);
+      block += size;
+      if (0 == shift)
+        continue;
+
+      mr_idx_t node = element;
+      for (;;)
+        {
+          mr_ptrdes_t * ptrdes = &ptrs->ra[node];
+          ptrdes->data.uintptr += shift;
+
+          /* only pointers and strings can be references, their first child is the index of the target */
+          if ((MR_TYPE_POINTER != ptrdes->mr_type) && (MR_TYPE_STRING != ptrdes->mr_type) &&
+              (MR_NULL_IDX != ptrdes->first_child))
+            node = ptrdes->first_child;
+          else
+            {
+              while ((node != element) && (MR_NULL_IDX == ptrs->ra[node].next))
+                node = ptrs->ra[node].parent;
+              if (node == element)
+                break;
+              node = ptrs->ra[node].next;
+            }
+        }
     }
 }
 
