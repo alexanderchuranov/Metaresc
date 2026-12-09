@@ -819,10 +819,17 @@ move_nodes_to_parent (mr_ra_ptrdes_t * ptrs, mr_idx_t ref_parent, mr_idx_t idx)
   if ((element_size == 0) && ra[idx].fdp && ra[idx].fdp->stype.tdp)
     element_size = ra[idx].fdp->stype.tdp->size;
 
-  mr_idx_t last_child = mr_last_child_for_parent (ptrs, parent);
-  if ((last_child == MR_NULL_IDX) || (ra[last_child].next != MR_NULL_IDX))
+  if (MR_NULL_IDX == parent)
     return (0);
-  ra[last_child].next = ref_idx;
+  if (MR_NULL_IDX == ra[parent].first_child) /* the moved nodes are the first children of the parent */
+    ra[parent].first_child = ref_idx;
+  else
+    {
+      mr_idx_t last_child = mr_last_child_for_parent (ptrs, parent);
+      if ((last_child == MR_NULL_IDX) || (ra[last_child].next != MR_NULL_IDX))
+        return (0);
+      ra[last_child].next = ref_idx;
+    }
 
   ra[ref_parent].flags |= MR_IS_REFERENCE;
   ra[ref_idx].flags |= MR_IS_REFERENCED;
@@ -1293,7 +1300,7 @@ resolve_matched (mr_save_data_t * mr_save_data, mr_idx_t ref_idx, bool * resolve
               if (((MR_TYPE_STRING == ra[ref_parent].mr_type)
                    || ((MR_TYPE_POINTER == ra[ref_parent].mr_type)
                        && is_first_child (ra, ref_idx)
-                       && (ra[idx].MR_SIZE >= ra[ref_idx].MR_SIZE)))
+                       && (ra[idx].MR_SIZE >= ra[ref_parent].MR_SIZE)))
                   && !ref_is_parent (ra, parent, ref_parent))
                 {
                   *resolved = true;
@@ -1552,6 +1559,14 @@ mr_save_inner (void * data, mr_fd_t * fdp, mr_idx_t count, mr_save_data_t * mr_s
     }
 
   mr_add_child (&mr_save_data->ptrs, parent, idx);
+
+  /*
+    Resolution of the nodes saved later needs the size of the rest of the elements only from the first
+    element of a pointer, and takes it from the pointer. A char array keeps the size of one element:
+    its elements may be saved in several runs or moved from another pointer.
+  */
+  if (MR_TYPE_CHAR_ARRAY == fdp->stype.mr_type)
+    mr_save_data->ptrs.ra[idx].MR_SIZE = fdp->stype.size;
 
   /* route saving handler */
   mr_save_handler_t save_handler = NULL;
@@ -1920,7 +1935,7 @@ mr_update_pointers_content (mr_ptrdes_t * ra, mr_idx_t idx, int level, mr_dfs_or
     {
       ra[idx].fdp = ra[parent].fdp;
       ra[idx].flags |= MR_IS_UNNAMED;
-      /* mr_post_process set MR_SIZE of a char array to the size of one element */
+      /* mr_save_inner set MR_SIZE of a char array to the size of one element */
       if ((ra[idx].mr_type != MR_TYPE_POINTER) && (ra[idx].mr_type != MR_TYPE_CHAR_ARRAY))
         ra[idx].MR_SIZE = ra[parent].MR_SIZE - (ra[idx].data.uintptr - *(uintptr_t*)ra[parent].data.ptr);
     }
@@ -1999,19 +2014,6 @@ mr_post_process (mr_save_data_t * mr_save_data)
         case MR_TYPE_STRING:
           if (!(ptrdes->flags & (MR_IS_REFERENCE | MR_IS_CONTENT_REFERENCE)))
             ptrdes->first_child = MR_NULL_IDX;
-          break;
-
-        case MR_TYPE_CHAR_ARRAY:
-          /* an element of an array or a pointer was saved with the size of the rest of the elements, adjust MR_SIZE to the size of one element */
-          if (ptrdes->parent != MR_NULL_IDX)
-            {
-              mr_ptrdes_t * parent = &ptrs->ra[ptrdes->parent];
-              /* save may extend a pointer or append to it the elements of another one, so the size of the next element is not the rest of the block */
-              if (MR_TYPE_POINTER == parent->mr_type)
-                ptrdes->MR_SIZE = mr_get_pointer_fd (parent->mr_type_aux, parent->fdp).stype.size;
-              else if ((MR_TYPE_ARRAY == parent->mr_type) && (ptrdes->next != MR_NULL_IDX))
-                ptrdes->MR_SIZE -= ptrs->ra[ptrdes->next].MR_SIZE;
-            }
           break;
 
         default:

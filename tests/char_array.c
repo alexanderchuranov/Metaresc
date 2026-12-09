@@ -136,9 +136,65 @@ START_TEST (full_char_array_pointer) {
   ASSERT_SAVED_TEXT_BY_ELEMENTS (&x);
 } END_TEST
 
+#define ASSERT_CINIT_HAS(TYPE, X, ...) ({                                \
+      char * saved = MR_SAVE_CINIT (TYPE, X);                           \
+      ck_assert_msg (saved != NULL, "save failed");                     \
+      char * expected[] = { __VA_ARGS__ };                              \
+      int i;                                                            \
+      for (i = 0; i < sizeof (expected) / sizeof (expected[0]); ++i)    \
+        ck_assert_msg (strstr (saved, expected[i]) != NULL, "%s is not saved:\n%s", expected[i], saved); \
+      MR_FREE (saved);                                                  \
+    })
+
+TYPEDEF_STRUCT (names3_t,
+                (name4_t, n, [3], "full char arrays"),
+                (char, tail, [4], "not terminated tail after the array"),
+                );
+
+/* the elements of the pointer are saved before the array and moved under it */
+TYPEDEF_STRUCT (name4_ptr_into_array_t,
+                (name4_t *, p, , "elements of the array of q", { "count" }, "count_field_name"),
+                (ssize_t, count),
+                (names3_t *, q),
+                );
+
+START_TEST (full_char_array_pointer_into_array) {
+  names3_t names;
+  memcpy (names.n, "abcdefghijkl", sizeof (names.n));
+  memcpy (names.tail, "XYZW", sizeof (names.tail));
+  int offset, count;
+  for (offset = 0; offset < 3; ++offset)
+    for (count = 1; offset + count <= 3; ++count)
+      {
+        name4_ptr_into_array_t x = { .p = &names.n[offset], .count = count, .q = &names };
+        ASSERT_CINIT_HAS (name4_ptr_into_array_t, &x, "\"abcd\"", "\"efgh\"", "\"ijkl\"");
+        ALL_METHODS (ASSERT_SAVE_LOAD, name4_ptr_into_array_t, &x);
+      }
+} END_TEST
+
+typedef char name8_t[8];
+MR_TYPEDEF_DESC_BI (name8_t);
+
+/* save merges char arrays of different sizes, each element keeps its own size */
+TYPEDEF_STRUCT (name4_name8_ptrs_t,
+                (name4_t *, name4, , "two last quarters of the block", { "name4_count" }, "count_field_name"),
+                (ssize_t, name4_count),
+                (name8_t *, name8, , "the whole block", { "name8_count" }, "count_field_name"),
+                (ssize_t, name8_count),
+                );
+
+START_TEST (full_char_array_pointers_of_different_sizes) {
+  char block[] = "abcdefghijklmnopXYZW";
+  name4_name8_ptrs_t x = { .name4 = (void*)&block[8], .name4_count = 2, .name8 = (void*)block, .name8_count = 2 };
+  /* only the save is checked: the elements of name4 stay in name8 and its count does not match */
+  ASSERT_CINIT_HAS (name4_name8_ptrs_t, &x, "\"abcdefgh\"", "\"ijkl\"", "\"mnop\"");
+} END_TEST
+
 MAIN_TEST_SUITE ((full_char_array_discriminator, "a char array without a terminating zero selects a union branch"),
                  (full_char_array_print, "MR_PRINT stops at the end of a char array without a terminating zero"),
                  (full_char_array_hash_cmp, "char arrays without a terminating zero are hashed and compared"),
                  (huge_char_array_save, "a large char array is saved without a copy on the stack"),
-                 (full_char_array_pointer, "elements of a pointer on char arrays without a terminating zero are saved by their size")
+                 (full_char_array_pointer, "elements of a pointer on char arrays without a terminating zero are saved by their size"),
+                 (full_char_array_pointer_into_array, "a pointer into an array of char arrays saved before the array"),
+                 (full_char_array_pointers_of_different_sizes, "pointers on char arrays of different sizes into one block")
                  );
