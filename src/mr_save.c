@@ -1311,10 +1311,19 @@ resolve_matched (mr_save_data_t * mr_save_data, mr_idx_t ref_idx, bool * resolve
           default:
             if (ref_parent != MR_NULL_IDX)
               {
-                /* the size of the elements of the pointer from ref_idx; a char array has the size of one element, so take the whole elements of the block */
+                /*
+                  The size of the elements of the pointer from ref_idx: the whole elements of its block.
+                  MR_SIZE of ref_idx is not updated when the pointer is extended or merged with another one,
+                  and a char array has the size of one element. A size field of a pointer may count bytes
+                  that are not a whole element.
+                */
                 mr_size_t ref_size = ra[ref_idx].MR_SIZE;
-                if ((MR_TYPE_CHAR_ARRAY == ra[ref_idx].mr_type) && (ref_size != 0))
-                  ref_size = ra[ref_parent].MR_SIZE / ref_size * ref_size;
+                if (MR_TYPE_POINTER == ra[ref_parent].mr_type)
+                  {
+                    mr_size_t element_size = mr_get_pointer_fd (ra[ref_parent].mr_type_aux, ra[ref_parent].fdp).stype.size;
+                    if (element_size != 0)
+                      ref_size = ra[ref_parent].MR_SIZE / element_size * element_size;
+                  }
 
                 if (((MR_TYPE_STRING == ra[ref_parent].mr_type)
                      || ((MR_TYPE_POINTER == ra[ref_parent].mr_type)

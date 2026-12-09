@@ -514,6 +514,38 @@ START_TEST (resizable_array_odd_size_into_array) {
 
   /********************************************************************************************************/
 
+/* the pointers are saved before the array; the second one extends the block of the first one past the end of the array */
+TYPEDEF_STRUCT (extended_pointer_into_array_t,
+                (int32_t *, first, , "pointer on one element of the array"),
+                (int32_t *, data, , "elements of the array and the field after it", { "count" }, "count_field_name"),
+                int count,
+                (int32_array3_t *, q),
+                );
+
+START_TEST (resizable_array_extended_into_array) {
+  int32_array3_t array = { .n = { 1, 2, 3 }, .tail = 4 };
+  int offset;
+  for (offset = 0; offset < 2; ++offset)
+    {
+      extended_pointer_into_array_t orig = { .first = &array.n[offset], .data = &array.n[offset], .count = 4 - offset, .q = &array };
+      mr_ptrdes_t * ptrs = MR_SAVE (extended_pointer_into_array_t, &orig);
+      ck_assert_msg (ptrs != NULL, "save failed");
+      mr_idx_t i, child;
+      for (i = 1; i < ptrs[0].next; ++i)
+        if ((MR_TYPE_ARRAY == ptrs[i].mr_type) && ptrs[i].fdp && (0 == strcmp (ptrs[i].fdp->name.str, "n")))
+          {
+            int count = 0;
+            for (child = ptrs[i].first_child; child != MR_NULL_IDX; child = ptrs[child].next)
+              ++count;
+            ck_assert_msg (count == sizeof (array.n) / sizeof (array.n[0]), "array of %d elements is saved with %d elements",
+                           (int)(sizeof (array.n) / sizeof (array.n[0])), count);
+          }
+      MR_FREE (ptrs);
+    }
+} END_TEST
+
+  /********************************************************************************************************/
+
 MAIN_TEST_SUITE (
                  (resizable_array_size, "test pointer as a resizable array casted by name of size field as char[]"),
                  (resizable_array_count, "test pointer as a resizable array casted by name of count field as char[]"),
@@ -545,5 +577,6 @@ MAIN_TEST_SUITE (
                  (resizable_array_without_count_casted_by_string, "test pointer as a resizable array with non-serializable count casted by name of the size field as string"),
                  (resizable_mr_ptr, "test mr_ptr_t as a resizable array"),
                  (resizable_array_into_array, "test pointer as a resizable array into an array that is saved after it"),
-                 (resizable_array_odd_size_into_array, "test pointer as a resizable array with a size that is not a multiple of the element size into an array")
+                 (resizable_array_odd_size_into_array, "test pointer as a resizable array with a size that is not a multiple of the element size into an array"),
+                 (resizable_array_extended_into_array, "test extended pointer into an array that is saved after it")
                  );
