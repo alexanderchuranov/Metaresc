@@ -1899,7 +1899,7 @@ mr_renumber_node (mr_ptrdes_t * ptrs, mr_idx_t idx, int level, mr_dfs_order_t or
 /**
  * DFS visitor that numbers nodes in the save order. Elements of pointers
  * take the field descriptor of the pointer and the size of the rest of the
- * pointed block.
+ * pointed block, except char arrays, which keep the size of one element.
  * @param ra array with node descriptors
  * @param idx index of the node
  * @param level depth of the node
@@ -1920,7 +1920,8 @@ mr_update_pointers_content (mr_ptrdes_t * ra, mr_idx_t idx, int level, mr_dfs_or
     {
       ra[idx].fdp = ra[parent].fdp;
       ra[idx].flags |= MR_IS_UNNAMED;
-      if (ra[idx].mr_type != MR_TYPE_POINTER)
+      /* mr_post_process set MR_SIZE of a char array to the size of one element */
+      if ((ra[idx].mr_type != MR_TYPE_POINTER) && (ra[idx].mr_type != MR_TYPE_CHAR_ARRAY))
         ra[idx].MR_SIZE = ra[parent].MR_SIZE - (ra[idx].data.uintptr - *(uintptr_t*)ra[parent].data.ptr);
     }
   return (MR_SUCCESS);
@@ -2001,11 +2002,16 @@ mr_post_process (mr_save_data_t * mr_save_data)
           break;
 
         case MR_TYPE_CHAR_ARRAY:
-#define MR_VECTOR_TYPES (0 MR_FOREACH (MR_ONE_SHIFT, MR_TYPE_ARRAY, MR_TYPE_POINTER))
-          if (ptrdes->parent != MR_NULL_IDX) /* in array of MR_TYPE_CHAR_ARRAY adjust MR_SIZE to a size of individual element */
-            if (((MR_VECTOR_TYPES >> ptrs->ra[ptrdes->parent].mr_type) & 1) &&
-                (ptrdes->next != MR_NULL_IDX))
-              ptrdes->MR_SIZE -= ptrs->ra[ptrdes->next].MR_SIZE;
+          /* an element of an array or a pointer was saved with the size of the rest of the elements, adjust MR_SIZE to the size of one element */
+          if (ptrdes->parent != MR_NULL_IDX)
+            {
+              mr_ptrdes_t * parent = &ptrs->ra[ptrdes->parent];
+              /* save may extend a pointer or append to it the elements of another one, so the size of the next element is not the rest of the block */
+              if (MR_TYPE_POINTER == parent->mr_type)
+                ptrdes->MR_SIZE = mr_get_pointer_fd (parent->mr_type_aux, parent->fdp).stype.size;
+              else if ((MR_TYPE_ARRAY == parent->mr_type) && (ptrdes->next != MR_NULL_IDX))
+                ptrdes->MR_SIZE -= ptrs->ra[ptrdes->next].MR_SIZE;
+            }
           break;
 
         default:

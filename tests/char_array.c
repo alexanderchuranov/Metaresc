@@ -93,8 +93,52 @@ START_TEST (full_char_array_print) {
   ck_assert_msg (0 == strcmp (printed, "abcd"), "MR_PRINT of a full char array printed '%s'", printed);
 } END_TEST
 
+/* elements of a pointer on char arrays are filled up to their size, so a save that runs past one prints the next ones */
+MR_TYPEDEF_DESC_BI (name4_t);
+
+TYPEDEF_STRUCT (name4_ptr_t,
+                (name4_t *, names, , "elements of the pointer", { "count" }, "count_field_name"),
+                (ssize_t, count),
+                (name4_t *, more, , "pointer that save merges with names when they overlap", { "more_count" }, "count_field_name"),
+                (ssize_t, more_count),
+                );
+
+#define ASSERT_SAVED_BY_ELEMENTS(X) ({                                  \
+      ASSERT_SAVED_TEXT_BY_ELEMENTS (X);                                \
+      ALL_METHODS (ASSERT_SAVE_LOAD, name4_ptr_t, X);                   \
+    })
+
+#define ASSERT_SAVED_TEXT_BY_ELEMENTS(X) ({                             \
+      char * saved = MR_SAVE_CINIT (name4_ptr_t, X);                    \
+      ck_assert_msg (saved != NULL, "save failed");                     \
+      ck_assert_msg ((strstr (saved, "\"abcd\"") != NULL) && (strstr (saved, "\"efgh\"") != NULL) \
+                     && (strstr (saved, "\"ij\"") != NULL),           \
+                     "elements of the pointer are not saved one by one:\n%s", saved); \
+      MR_FREE (saved);                                                  \
+    })
+
+START_TEST (full_char_array_pointer) {
+  name4_t names[3];
+  memset (names, 0, sizeof (names));
+  memcpy (names[0], "abcd", sizeof (names[0]));
+  memcpy (names[1], "efgh", sizeof (names[1]));
+  memcpy (names[2], "ij", sizeof ("ij"));
+  name4_ptr_t x = { .names = names, .count = sizeof (names) / sizeof (names[0]) };
+  ASSERT_SAVED_BY_ELEMENTS (&x);
+
+  /* more starts before names, save moves the elements of names to more */
+  x = (name4_ptr_t){ .names = &names[1], .count = 2, .more = names, .more_count = 3 };
+  ASSERT_SAVED_BY_ELEMENTS (&x);
+
+  /* more runs past the end of names, save adds its last element to names;
+     only the save is checked: the loaders reject the count of names, which is less than the saved elements */
+  x = (name4_ptr_t){ .names = names, .count = 2, .more = &names[1], .more_count = 2 };
+  ASSERT_SAVED_TEXT_BY_ELEMENTS (&x);
+} END_TEST
+
 MAIN_TEST_SUITE ((full_char_array_discriminator, "a char array without a terminating zero selects a union branch"),
                  (full_char_array_print, "MR_PRINT stops at the end of a char array without a terminating zero"),
                  (full_char_array_hash_cmp, "char arrays without a terminating zero are hashed and compared"),
-                 (huge_char_array_save, "a large char array is saved without a copy on the stack")
+                 (huge_char_array_save, "a large char array is saved without a copy on the stack"),
+                 (full_char_array_pointer, "elements of a pointer on char arrays without a terminating zero are saved by their size")
                  );
