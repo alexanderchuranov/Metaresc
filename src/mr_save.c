@@ -1274,6 +1274,19 @@ resolve_matched (mr_save_data_t * mr_save_data, mr_idx_t ref_idx, bool * resolve
       if (mr_cmp_ptrdes (&ra[ref_idx], &ra[idx]) != 0) /* skip pointers that typed differently */
         continue;
 
+      /*
+        Char arrays of different sizes are different types and are saved as separate copies.
+        Content of a string saved earlier is moved into a char array that it fits into.
+        MR_SIZE of a saved char array is its size, the new node has its size in the field descriptor.
+        Content of a new string becomes a reference and reads on in the same memory.
+      */
+      if ((MR_TYPE_CHAR_ARRAY == ra[idx].mr_type) && (MR_TYPE_STRING != ra[parent].mr_type))
+        {
+          bool string_content = (ref_parent != MR_NULL_IDX) && (MR_TYPE_STRING == ra[ref_parent].mr_type);
+          if (string_content ? (ra[ref_idx].MR_SIZE > ra[idx].fdp->stype.size) : (ra[ref_idx].MR_SIZE != ra[idx].fdp->stype.size))
+            continue;
+        }
+
       mr_check_ud_ctx.node = ref_idx;
       mr_status_t status = mr_ud_foreach (&ra[ref_idx], mr_check_ud, &mr_check_ud_ctx);
 
@@ -1297,15 +1310,24 @@ resolve_matched (mr_save_data_t * mr_save_data, mr_idx_t ref_idx, bool * resolve
 
           default:
             if (ref_parent != MR_NULL_IDX)
-              if (((MR_TYPE_STRING == ra[ref_parent].mr_type)
-                   || ((MR_TYPE_POINTER == ra[ref_parent].mr_type)
-                       && is_first_child (ra, ref_idx)
-                       && (ra[idx].MR_SIZE >= ra[ref_parent].MR_SIZE)))
-                  && !ref_is_parent (ra, parent, ref_parent))
-                {
-                  *resolved = true;
-                  return (move_nodes_to_parent (ptrs, ref_parent, idx));
-                }
+              {
+                /* the size of the elements of the pointer from ref_idx; a char array has the size of one element, so take the whole elements of the block */
+                mr_size_t ref_size = ra[ref_idx].MR_SIZE;
+                if ((MR_TYPE_CHAR_ARRAY == ra[ref_idx].mr_type) && (ref_size != 0))
+                  ref_size = ra[ref_parent].MR_SIZE / ref_size * ref_size;
+
+                if (((MR_TYPE_STRING == ra[ref_parent].mr_type)
+                     || ((MR_TYPE_POINTER == ra[ref_parent].mr_type)
+                         && is_first_child (ra, ref_idx)
+                         && (ra[idx].MR_SIZE >= ref_size)))
+                    && !ref_is_parent (ra, parent, ref_parent))
+                  {
+                    *resolved = true;
+                    if (MR_TYPE_CHAR_ARRAY == ra[idx].mr_type) /* content of a string takes the size of the char array */
+                      ra[ref_idx].MR_SIZE = ra[idx].fdp->stype.size;
+                    return (move_nodes_to_parent (ptrs, ref_parent, idx));
+                  }
+              }
             break;
           }
     }

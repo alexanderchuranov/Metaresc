@@ -186,8 +186,46 @@ TYPEDEF_STRUCT (name4_name8_ptrs_t,
 START_TEST (full_char_array_pointers_of_different_sizes) {
   char block[] = "abcdefghijklmnopXYZW";
   name4_name8_ptrs_t x = { .name4 = (void*)&block[8], .name4_count = 2, .name8 = (void*)block, .name8_count = 2 };
-  /* only the save is checked: the elements of name4 stay in name8 and its count does not match */
-  ASSERT_CINIT_HAS (name4_name8_ptrs_t, &x, "\"abcdefgh\"", "\"ijkl\"", "\"mnop\"");
+  ASSERT_CINIT_HAS (name4_name8_ptrs_t, &x, "\"abcdefgh\"", "\"ijklmnop\"", "\"ijkl\"", "\"mnop\"");
+  ALL_METHODS (ASSERT_SAVE_LOAD, name4_name8_ptrs_t, &x);
+} END_TEST
+
+/* a string longer than the char array or a pointer on char arrays of another size saved before the char arrays it points into is saved as a separate copy */
+TYPEDEF_STRUCT (names_and_fields_t,
+                (name4_t, n, [3], "char arrays of the size of the string content"),
+                (name8_t, a, [2], "char arrays twice bigger than the elements of the pointer"),
+                (int32_t, x, , "a field before a char array field"),
+                (name8_t, field, , "char array field"),
+                (name4_t, last, , "last char array field"),
+                );
+
+TYPEDEF_STRUCT (string_into_char_arrays_t,
+                (char *, string, , "string saved before the char arrays it points into"),
+                (name4_t *, p, , "pointer saved before the char arrays it points into", { "count" }, "count_field_name"),
+                (ssize_t, count),
+                (names_and_fields_t *, q),
+                );
+
+START_TEST (char_arrays_of_other_sizes) {
+  names_and_fields_t names;
+  memset (&names, 0, sizeof (names));
+  memcpy (names.n, "abcdefghij", sizeof ("abcdefghij"));
+  memcpy (names.a, "ABCDEFGHIJKLMNOP", sizeof (names.a));
+  memcpy (names.field, "01234567", sizeof (names.field));
+  memcpy (names.last, "xyz", sizeof ("xyz"));
+  /* the last two strings fit into the char arrays and are moved into them */
+  char * strings[] = { names.n[0], names.n[1], names.n[2], names.last };
+  name4_t * pointers[] = { (void*)names.a[0], (void*)names.a[1], (void*)names.field };
+  int i, j;
+  for (i = 0; i < sizeof (strings) / sizeof (strings[0]); ++i)
+    for (j = 0; j < sizeof (pointers) / sizeof (pointers[0]); ++j)
+      {
+        string_into_char_arrays_t x = { .string = strings[i], .p = pointers[j], .count = 2, .q = &names };
+        ASSERT_CINIT_HAS (string_into_char_arrays_t, &x, "\"abcd\"", "\"efgh\"", "\"ABCDEFGH\"", "\"IJKLMNOP\"", "\"01234567\"");
+        if (i >= 2)
+          ASSERT_CINIT_HAS (string_into_char_arrays_t, &x, ".string = /* ref = ");
+        ALL_METHODS (ASSERT_SAVE_LOAD, string_into_char_arrays_t, &x);
+      }
 } END_TEST
 
 MAIN_TEST_SUITE ((full_char_array_discriminator, "a char array without a terminating zero selects a union branch"),
@@ -196,5 +234,6 @@ MAIN_TEST_SUITE ((full_char_array_discriminator, "a char array without a termina
                  (huge_char_array_save, "a large char array is saved without a copy on the stack"),
                  (full_char_array_pointer, "elements of a pointer on char arrays without a terminating zero are saved by their size"),
                  (full_char_array_pointer_into_array, "a pointer into an array of char arrays saved before the array"),
-                 (full_char_array_pointers_of_different_sizes, "pointers on char arrays of different sizes into one block")
+                 (full_char_array_pointers_of_different_sizes, "pointers on char arrays of different sizes into one block"),
+                 (char_arrays_of_other_sizes, "a string or a pointer on char arrays of another size saved before the char arrays it points into")
                  );

@@ -497,6 +497,23 @@ START_TEST (resizable_array_into_array) {
 
   /********************************************************************************************************/
 
+TYPEDEF_STRUCT (resizable_array_odd_size_into_array_t,
+                (int32_t *, data, , "elements of the array of q, the size is not a multiple of the element size", { "size" }, "size_field_name"),
+                int size,
+                (int32_array3_t *, q),
+                );
+
+START_TEST (resizable_array_odd_size_into_array) {
+  int32_array3_t array = { .n = { 1, 2, 3 }, .tail = 4 };
+  resizable_array_odd_size_into_array_t orig = { .data = &array.n[1], .size = 2 * sizeof (array.n[0]) + 2, .q = &array };
+  char * saved = MR_SAVE_CINIT (resizable_array_odd_size_into_array_t, &orig);
+  ck_assert_msg (saved != NULL, "save failed");
+  ck_assert_msg (strstr (saved, ".data = /* ref = ") != NULL, "pointer into the array is not saved as a reference:\n%s", saved);
+  MR_FREE (saved);
+} END_TEST
+
+  /********************************************************************************************************/
+
 MAIN_TEST_SUITE (
                  (resizable_array_size, "test pointer as a resizable array casted by name of size field as char[]"),
                  (resizable_array_count, "test pointer as a resizable array casted by name of count field as char[]"),
@@ -527,5 +544,6 @@ MAIN_TEST_SUITE (
                  (resizable_array_without_size_casted_by_string, "test pointer as a resizable array with non-serializable size casted by name of the size field as string"),
                  (resizable_array_without_count_casted_by_string, "test pointer as a resizable array with non-serializable count casted by name of the size field as string"),
                  (resizable_mr_ptr, "test mr_ptr_t as a resizable array"),
-                 (resizable_array_into_array, "test pointer as a resizable array into an array that is saved after it")
+                 (resizable_array_into_array, "test pointer as a resizable array into an array that is saved after it"),
+                 (resizable_array_odd_size_into_array, "test pointer as a resizable array with a size that is not a multiple of the element size into an array")
                  );
