@@ -497,6 +497,42 @@ START_TEST (resizable_array_into_array) {
 
   /********************************************************************************************************/
 
+TYPEDEF_STRUCT (int32_pair_t,
+                (int32_t, a),
+                (int32_t, b),
+                );
+
+TYPEDEF_STRUCT (field_pointer_into_struct_t,
+                (int32_t *, p, , "a field of the struct of s, saved before it"),
+                (int32_pair_t *, s),
+                );
+
+START_TEST (field_pointer_into_struct) {
+  int32_pair_t pair = { 1, 2 };
+  field_pointer_into_struct_t first = { .p = &pair.a, .s = &pair };
+  ALL_METHODS (ASSERT_SAVE_LOAD, field_pointer_into_struct_t, &first);
+  field_pointer_into_struct_t second = { .p = &pair.b, .s = &pair };
+  ALL_METHODS (ASSERT_SAVE_LOAD, field_pointer_into_struct_t, &second);
+} END_TEST
+
+TYPEDEF_STRUCT (int32_pair_in_struct_t,
+                (int32_pair_t, pair),
+                (int32_t, tail),
+                );
+
+TYPEDEF_STRUCT (struct_pointer_into_struct_t,
+                (int32_pair_t *, p, , "a struct field of the struct of s, saved before it"),
+                (int32_pair_in_struct_t *, s),
+                );
+
+START_TEST (struct_pointer_into_struct) {
+  int32_pair_in_struct_t outer = { .pair = { 1, 2 }, .tail = 3 };
+  struct_pointer_into_struct_t orig = { .p = &outer.pair, .s = &outer };
+  ALL_METHODS (ASSERT_SAVE_LOAD, struct_pointer_into_struct_t, &orig);
+} END_TEST
+
+  /********************************************************************************************************/
+
 TYPEDEF_STRUCT (resizable_array_odd_size_into_array_t,
                 (int32_t *, data, , "elements of the array of q, the size is not a multiple of the element size", { "size" }, "size_field_name"),
                 int size,
@@ -577,6 +613,8 @@ MAIN_TEST_SUITE (
                  (resizable_array_without_count_casted_by_string, "test pointer as a resizable array with non-serializable count casted by name of the size field as string"),
                  (resizable_mr_ptr, "test mr_ptr_t as a resizable array"),
                  (resizable_array_into_array, "test pointer as a resizable array into an array that is saved after it"),
+                 (field_pointer_into_struct, "test pointer on a field of a struct that is saved after it"),
+                 (struct_pointer_into_struct, "test pointer on the first struct field of a struct that is saved after it"),
                  (resizable_array_odd_size_into_array, "test pointer as a resizable array with a size that is not a multiple of the element size into an array"),
                  (resizable_array_extended_into_array, "test extended pointer into an array that is saved after it")
                  );

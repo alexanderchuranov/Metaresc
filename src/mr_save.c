@@ -815,9 +815,6 @@ move_nodes_to_parent (mr_ra_ptrdes_t * ptrs, mr_idx_t ref_parent, mr_idx_t idx)
   mr_ptrdes_t * ra = ptrs->ra;
   mr_idx_t ref_idx = ra[ref_parent].first_child;
   mr_idx_t parent = ra[idx].parent;
-  mr_size_t element_size = mr_type_size (ra[idx].mr_type);
-  if ((element_size == 0) && ra[idx].fdp && ra[idx].fdp->stype.tdp)
-    element_size = ra[idx].fdp->stype.tdp->size;
 
   if (MR_NULL_IDX == parent)
     return (0);
